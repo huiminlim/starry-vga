@@ -11,19 +11,24 @@ You can also include images in this folder and reference them in the markdown. E
 
 ![Animated preview of the starry night sky](starry.gif)
 
-This project shows an animated night sky on a VGA monitor. The picture is 640 × 480 pixels at 60 frames per second.
+This project shows an animated night sky over a city skyline on a VGA monitor. The picture is 640 × 480 pixels at 60 frames per second.
 
-The design has no frame buffer. For each pixel, the logic calculates the colour from the pixel position (`pix_x`, `pix_y`) and a frame counter. The `hvsync_generator` module makes the VGA sync signals and the pixel position.
+The design has no frame buffer. For each pixel, the logic calculates the colour from the pixel position (`pix_x`, `pix_y`) and an 11-bit frame counter. Most animations take their state from the frame counter, so the design needs few registers and fits in one tile. The `hvsync_generator` module makes the VGA sync signals and the pixel position.
 
-The picture has five layers. The logic selects the colour in this priority order:
+Each feature is a separate module. A colour mixer selects the colour of each pixel in this priority order:
 
 1. **Blanking:** Outside the visible area, all colour outputs are 0.
-2. **Shooting star:** A white 6 × 6 pixel square. It starts at x = 0, y = 240. At each frame, it moves 6 pixels to the right and 1 pixel up. When it leaves the screen, it starts again.
-3. **Sparkle stars:** Five sparkle-shaped stars. Two 8 × 8 ROMs hold the shape and the bright core. Each ROM pixel shows as a 2 × 2 block, so each star is 14 × 14 pixels. The core is always at full brightness. The arms pulse slowly through the levels 1, 2, 3, 2. The level changes every 32 frames (about 0.5 s). Each star has a different phase, so the stars do not pulse together.
-4. **Background stars:** About 1 in 128 blocks of 2 × 2 pixels is a white star. A 20-bit LFSR (x²⁰ + x¹⁷ + 1) makes the random pattern. The LFSR advances on every second pixel. Each odd line replays the line above it, so each star is 2 pixels high. The LFSR restarts with the same seed at each frame, so the stars stay in the same places.
-5. **Sky:** Dark blue from y = 0 to 415. A purple horizon glow from y = 416 to 479.
+2. **Skyline** (`starry_lhm_skyline`): 53 buildings, one for each week of the author's GitHub contributions in 2021. The height of each building comes from the total contributions in that week. Each floor of a building is one day of the week. Its windows glow in GitHub greens, and the brightness shows the contribution level of that day. A counter finds the week column of each pixel, so the design needs no divider.
+3. **Club mascot** (`starry_lhm_mascot`): a 20 × 24 pixel logo, shown at 2 × size. In each 256-frame cycle, it rises from behind the skyline. It overshoots a little, bobs up and down, makes its visor glint, and then sinks back down. A table of 8 places and start times makes the appearances look random.
+4. **Shooting star** (`starry_lhm_meteor`): a white 6 × 6 pixel square. In each 128-frame cycle, it starts at x = 0, y = 240, and moves 5 pixels to the right and 1 pixel up at each frame. Its position comes from the frame counter.
+5. **Fireworks** (`starry_lhm_fireworks`): two launchers fire in turn, 32 frames apart. A rocket rises with a spark trail. Then a white flash shows, and a ring of 8 sparks expands. Each spark is a 5 × 5 square. The burst slows down, and the sparks twinkle at the end. Each launch uses a new position and one of 8 colours. At any time, only one launcher has a rocket and only the other launcher has a burst, so the launchers share one rocket unit and one burst unit.
+6. **Sparkle stars** (`starry_lhm_sparkles`): five sparkle-shaped stars from two 8 × 8 ROMs, shown at 2 × size. The core is always at full brightness. The arms pulse slowly through the levels 1, 2, 3, 2, and each star has a different phase.
+7. **Background stars** (`starry_lhm_starfield`): about 1 in 128 blocks of 2 × 2 pixels is a white star. A hash of the block position, made only of XOR gates, makes the random pattern.
+8. **Sky:** dark blue from y = 0 to 415, and a purple horizon glow from y = 416 to 479.
 
 The colours use 2 bits for each channel (RGB222). The outputs agree with the TinyVGA Pmod pinout.
+
+A block diagram of the design and a schematic of each module are in the `diagrams` folder of the repository.
 
 ## How to test
 
@@ -32,7 +37,7 @@ The colours use 2 bits for each channel (RGB222). The outputs agree with the Tin
 3. Set the project clock to 25.175 MHz.
 4. Select this project, and then reset it.
 
-The monitor shows a dark blue sky with white stars and five sparkle stars. The sparkle stars pulse slowly. A shooting star crosses the screen from left to right, and then it starts again.
+The monitor shows a dark blue sky with white stars, five pulsing sparkle stars, and a city skyline with green windows. Fireworks burst in the sky, a shooting star crosses the screen, and the club mascot rises from behind the buildings from time to time.
 
 The project uses no inputs. The `ui_in` and `uio` pins are not used.
 
