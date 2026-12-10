@@ -76,12 +76,23 @@ module tt_um_vga_example(
   // It restarts with the same seed at the start of each frame,
   // so the stars stay in the same places.
   reg [19:0] sky_lfsr;
+  reg [19:0] line_start;   // LFSR value at the start of an even line
+  wire [19:0] lfsr_next = {sky_lfsr[18:0], sky_lfsr[19] ^ sky_lfsr[16]};
   always @(posedge clk) begin
-    if (~rst_n || (pix_x == 0 && pix_y == 0))
-      sky_lfsr <= 20'hACE1F;                                 // seed: any value except 0
-    else
-      sky_lfsr <= {sky_lfsr[18:0], sky_lfsr[19] ^ sky_lfsr[16]};
+    if (~rst_n || (pix_x == 0 && pix_y == 0)) begin
+      sky_lfsr   <= 20'hACE1F;          // seed: any value except 0
+      line_start <= 20'hACE1F;
+    end else if (pix_x == 0) begin
+      if (pix_y[0]) sky_lfsr   <= line_start;  // odd line: replay the even line
+      else          line_start <= sky_lfsr;    // even line: remember its start
+    end else if (pix_x[0]) begin
+      sky_lfsr <= lfsr_next;                    // advance every 2nd pixel
+    end
   end
+
+  // Bits 7:0 all 1 and bit 8 = 0: about 1 block in 512.
+  // Each star is a 2 x 2 pixel block.
+  wire is_bg_star = (sky_lfsr[8:0] == 9'b0_1111_1111);
 
   // Bits 8:0 all 1 and bit 9 = 0: about 1 pixel in 1024.
   // Bit 9 = 0 prevents two star pixels side by side.
@@ -153,7 +164,11 @@ module tt_um_vga_example(
 
   // Background stars twinkle too: each star is bright for 1/4 of the time,
   // and the bright quarter is different for each star.
-  wire [1:0] bg_twinkle = (frame[7:6] == sky_lfsr[13:12]) ? 2'b10 : 2'b01;
+  wire [1:0] bg_twinkle = (frame[7:6] == sky_lfsr[13:12]) ? 2'b11 : 2'b10;
+
+  // Darker sky: black with dithered dark blue at the top, dark blue at the bottom
+  wire       dither  = pix_x[0] ^ pix_y[0];             // checkerboard
+  wire [1:0] sky_b   = pix_y[8] ? 2'b01 : (dither ? 2'b01 : 2'b00);
 
   // Colour priority: blanking -> meteor -> ROM star -> background star -> sky
   assign R = !video_active ? 2'b00 : is_star ? 2'b11 : is_rom_star ? rom_level :
@@ -161,5 +176,6 @@ module tt_um_vga_example(
   assign G = !video_active ? 2'b00 : is_star ? 2'b11 : is_rom_star ? rom_level :
              is_bg_star ? bg_twinkle : 2'b00;
   assign B = !video_active ? 2'b00 : is_star ? 2'b11 : is_rom_star ? 2'b11 :
-             is_bg_star ? bg_twinkle + 2'd1 : (pix_y[8] ? 2'b10 : 2'b01);
+             is_bg_star ? 2'b11 : sky_b;
+             
 endmodule
