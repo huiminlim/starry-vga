@@ -1,0 +1,60 @@
+name: update-reference
+
+# Run this workflow by hand after you change the design on purpose.
+# It captures new frames with the cocotb test and commits them to test/reference/.
+# The 'test' workflow then compares later changes with these frames.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-reference:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python packages
+        run: pip install -r test/requirements.txt
+
+      - name: Capture frames
+        run: |
+          cd test
+          make clean
+          # Run only the capture test. It also checks the hsync and vsync timing.
+          make COCOTB_TEST_FILTER=test_project
+          python -m cocotb_tools.check_results results.xml
+
+      - name: Copy frames to test/reference
+        run: |
+          mkdir -p test/reference
+          cp test/output/frame*.png test/reference/
+
+      - name: Upload frames
+        uses: actions/upload-artifact@v7
+        with:
+          name: reference-frames
+          path: test/reference/*.png
+
+      - name: Commit the reference frames
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add test/reference
+          if git diff --cached --quiet; then
+            echo "The reference frames have not changed."
+          else
+            git commit -m "Update reference frames"
+            git push
+          fi
