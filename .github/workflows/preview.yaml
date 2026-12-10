@@ -1,0 +1,90 @@
+name: preview
+
+# Renders an animated GIF of the VGA output with Verilator.
+# - Each run uploads the GIF and the frames as an artifact.
+# - On the default branch, the run commits docs/starry.gif when it changes.
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'sim/**'
+      - 'info.yaml'
+      - '.github/workflows/preview.yaml'
+  workflow_dispatch:
+    inputs:
+      frames:
+        description: 'Number of frames to simulate'
+        default: '108'
+      every:
+        description: 'Keep every Nth frame in the GIF'
+        default: '2'
+
+permissions:
+  contents: write
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    env:
+      FRAMES: ${{ github.event.inputs.frames || '108' }}
+      EVERY: ${{ github.event.inputs.every || '2' }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install Verilator
+        run: sudo apt-get update && sudo apt-get install -y verilator
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python packages
+        run: pip install pillow pyyaml
+
+      - name: Build the simulator
+        run: |
+          TOP=$(python -c "import yaml; print(yaml.safe_load(open('info.yaml'))['project']['top_module'])")
+          SOURCES=$(python -c "import yaml; print(' '.join('src/' + f for f in yaml.safe_load(open('info.yaml'))['project']['source_files']))")
+          echo "Top module: $TOP"
+          echo "Sources: $SOURCES"
+          verilator --cc --exe --build -j 0 -O3 -Wno-fatal -Wno-lint -Wno-style \
+            --prefix Vtop --top-module "$TOP" -Isrc -Mdir sim/obj_dir -o vga_sim \
+            $SOURCES "$PWD/sim/vga_sim.cpp"
+
+      - name: Render frames and GIF
+        run: |
+          mkdir -p sim/frames
+          ./sim/obj_dir/vga_sim "$FRAMES" "$EVERY" sim/frames
+          # 60 frames per second: the GIF delay is EVERY x 16.7 ms
+          DELAY=$(( (EVERY * 1000 + 30) / 60 ))
+          python sim/make_gif.py sim/frames docs/starry.gif "$DELAY"
+          SIZE=$(stat -c %s docs/starry.gif)
+          echo "GIF size: $SIZE bytes"
+          # The datasheet allows images up to 512 KB
+          if [ "$SIZE" -gt 524288 ]; then
+            echo "::warning::docs/starry.gif is larger than 512 KB. Use fewer frames or a larger 'every' value."
+          fi
+
+      - name: Upload preview
+        uses: actions/upload-artifact@v7
+        with:
+          name: vga-preview
+          path: |
+            docs/starry.gif
+            sim/frames/*.ppm
+
+      - name: Commit the GIF on the default branch
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/starry.gif
+          if git diff --cached --quiet; then
+            echo "docs/starry.gif has not changed."
+          else
+            git commit -m "Update VGA preview GIF [skip ci]"
+            git push
+          fi

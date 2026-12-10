@@ -9,6 +9,8 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
+![Animated preview of the starry night sky](starry.gif)
+
 This project shows an animated night sky on a VGA monitor. The picture is 640 × 480 pixels at 60 frames per second.
 
 The design has no frame buffer. For each pixel, the logic calculates the colour from the pixel position (`pix_x`, `pix_y`) and a frame counter. The `hvsync_generator` module makes the VGA sync signals and the pixel position.
