@@ -1,18 +1,18 @@
 
 # Tiny Tapeout project information
 project:
-  title:        "Starry-VGA"      # Project title
+  title:        "Starry VGA"      # Project title
   author:       "LHM"      # Your name
-  description:  "Starry night sky in VGA"      # One line description of what your project does
+  description:  "Animated night sky on VGA: fireworks, a shooting star and a skyline of GitHub contributions"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     25175000       # Clock frequency in Hz (or 0 if not applicable)
 
-  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  # How many tiles your design occupies? This design fits in 1 tile (about 80 % used).
   tiles: "1x1"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
   top_module:  "tt_um_vga_starry_night_lhm"
-  
+
   # List your project's source files here. Source files must be in ./src and you must list each source file separately, one per line:
   source_files:
     - "project.v"

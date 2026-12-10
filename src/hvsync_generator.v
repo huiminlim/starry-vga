@@ -7,6 +7,22 @@ Timing from: https://en.wikipedia.org/wiki/Video_Graphics_Array
 To use:
 - Wire the hsync and vsync signals to top level outputs
 - Add a 3-bit (or more) "rgb" output to the top level
+
+This file comes from the VGA Playground project template
+(https://vga-playground.com). Starry VGA changes one thing: the reset of
+the two counters is asynchronous (see the comment above the counters).
+
+Signals:
+- clk         Pixel clock. 25.175 MHz gives 640 x 480 at 60 Hz.
+- reset       Reset, active high, asynchronous.
+- hsync       Horizontal sync, active low. Low for hpos = 656..751.
+- vsync       Vertical sync, active low. Low for vpos = 490..491.
+- display_on  1 in the visible area (hpos < 640 and vpos < 480).
+- hpos        Horizontal position of the pixel, 0..799.
+- vpos        Vertical position of the pixel (line), 0..524.
+
+hsync and vsync are registers. Thus each sync output changes 1 clock after
+hpos or vpos gets to the values above.
 */
 
 module hvsync_generator(clk, reset, hsync, vsync, display_on, hpos, vpos);
@@ -37,8 +53,8 @@ module hvsync_generator(clk, reset, hsync, vsync, display_on, hpos, vpos);
   parameter V_SYNC_END      = V_DISPLAY + V_BOTTOM + V_SYNC - 1;
   parameter V_MAX           = V_DISPLAY + V_TOP + V_BOTTOM + V_SYNC - 1;
 
-  wire hmaxxed = (hpos == H_MAX);	// set when hpos is maximum
-  wire vmaxxed = (vpos == V_MAX);	// set when vpos is maximum
+  wire hmaxxed = (hpos == H_MAX);  // set when hpos is maximum
+  wire vmaxxed = (vpos == V_MAX);  // set when vpos is maximum
 
   // The reset is asynchronous. Then all four registers have a known value
   // during reset in all simulations, also in the gate-level simulation,
@@ -75,7 +91,7 @@ module hvsync_generator(clk, reset, hsync, vsync, display_on, hpos, vpos);
       end
     end
   end
-  
+
   // display_on is set when beam is in "safe" visible frame
   assign display_on = (hpos<H_DISPLAY) && (vpos<V_DISPLAY);
 

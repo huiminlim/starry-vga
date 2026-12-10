@@ -1,0 +1,12 @@
+// Lint waivers for Starry VGA, in the Verilator configuration format.
+// tools/lint.sh gives this file to Verilator. Each waiver has a reason.
+`verilator_config
+
+// Tiny Tapeout projects keep the top module in src/project.v, so the file
+// name does not agree with the module name.
+lint_off -rule DECLFILENAME -file "*/project.v"
+
+// The design uses only some bits of some signals. For example, the 2 x 2
+// pixel blocks ignore bit 0 of pix_x and pix_y. This waiver applies only to
+// partly used signals. A signal that is fully unused still gives a warning.
+lint_off -rule UNUSEDSIGNAL -file "*/project.v" -match "Bits of signal are not used*"

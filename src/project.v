@@ -5,33 +5,85 @@
  * Based on the VGA Playground "stripes" example,
  * Copyright (c) 2024 Uri Shaked, Apache-2.0.
  *
- * Starry VGA: night sky with a shooting star, twinkling stars, pulsing
- * sparkle stars, fireworks, and a city skyline made from the author's
- * GitHub contribution calendar for 2021 (the year the citrus repo started).
+ * Starry VGA
+ * ==========
+ * An animated night sky on a VGA monitor (640 x 480 pixels at 60 Hz, RGB222):
+ * a shooting star, twinkling stars, pulsing sparkle stars, fireworks, a club
+ * mascot, and a city skyline made from the author's GitHub contribution
+ * calendar for 2021 (the year the citrus repo started).
+ *
+ * The design has no frame buffer. For each pixel, the logic calculates the
+ * colour from the pixel position and a frame counter.
+ *
+ * Modules in this file
+ * --------------------
+ *   tt_um_vga_starry_night_lhm   Top module. Connects the modules below.
+ *   starry_lhm_frame_counter     Counts the frames. Most animations use it.
+ *   starry_lhm_meteor            Shooting star.
+ *   starry_lhm_starfield         Background stars (XOR hash).
+ *   starry_lhm_sparkles          Five pulsing sparkle stars (ROM).
+ *   starry_lhm_skyline           53 buildings with lit windows (ROM).
+ *   starry_lhm_mixer             Selects the colour of the pixel by priority.
+ *   starry_lhm_fireworks         Rockets and bursts.
+ *   starry_lhm_mascot            Club mascot that rises behind the skyline.
+ *
+ * The sync signals and the pixel position come from the hvsync_generator
+ * module (hvsync_generator.v).
+ *
+ * Conventions
+ * -----------
+ *   pix_x, pix_y   Position of the current pixel: x = 0..799, y = 0..524.
+ *                  The visible area is x = 0..639, y = 0..479.
+ *                  y = 0 is the top line.
+ *   frame          Frame counter (or some of its bits). It adds 1 at each
+ *                  frame, thus 60 times per second.
+ *   hit            1 when the module draws the current pixel.
+ *   rgb            Colour of that pixel: {R[1:0], G[1:0], B[1:0]}.
+ *
+ * Timing
+ * ------
+ *   The clock is 25.175 MHz. One clock cycle is one pixel.
+ *   Each feature module has one register stage. Its outputs (hit, rgb) are
+ *   correct 1 clock after pix_x and pix_y. The top module then stores the
+ *   mixed colour in the output register. Thus the colour has a latency of
+ *   2 clocks. The top module gives the sync signals the same latency.
+ *
+ * Reset
+ * -----
+ *   rst_n is active low. The frame counter, the column counters of the
+ *   skyline and the hvsync_generator module have an asynchronous reset.
+ *   The pipeline registers have no reset. Their values are correct after
+ *   2 clocks.
  */
 
 `default_nettype none
 
+// ---------------------------------------------------------------------------
+// Top module
+// ---------------------------------------------------------------------------
+// Connects the sync generator, the feature modules and the colour mixer.
+// The design uses no inputs: ui_in, uio_in and ena have no function.
+// All bidirectional pins are inputs (uio_oe = 0).
 module tt_um_vga_starry_night_lhm(
-  input  wire [7:0] ui_in,    // Dedicated inputs
-  output wire [7:0] uo_out,   // Dedicated outputs
-  input  wire [7:0] uio_in,   // IOs: Input path
-  output wire [7:0] uio_out,  // IOs: Output path
-  output wire [7:0] uio_oe,   // IOs: Enable path (active high: 0=input, 1=output)
-  input  wire       ena,      // always 1 when the design is powered, so you can ignore it
-  input  wire       clk,      // clock
-  input  wire       rst_n     // reset_n - low to reset
+  input  wire [7:0] ui_in,    // Dedicated inputs (not used)
+  output wire [7:0] uo_out,   // Dedicated outputs: VGA signals, see below
+  input  wire [7:0] uio_in,   // IOs: Input path (not used)
+  output wire [7:0] uio_out,  // IOs: Output path (always 0)
+  output wire [7:0] uio_oe,   // IOs: Enable path (always 0 = all inputs)
+  input  wire       ena,      // Always 1 when the design has power (not used)
+  input  wire       clk,      // Pixel clock, 25.175 MHz
+  input  wire       rst_n     // Reset, active low
 );
 
   // VGA signals
-  wire hsync;
-  wire vsync;
-  wire [1:0] R;
+  wire hsync;                // Horizontal sync, active low
+  wire vsync;                // Vertical sync, active low
+  wire [1:0] R;              // Mixed colour of the pixel, 2 bits per channel
   wire [1:0] G;
   wire [1:0] B;
-  wire video_active;
-  wire [9:0] pix_x;
-  wire [9:0] pix_y;
+  wire video_active;         // 1 in the visible area (640 x 480)
+  wire [9:0] pix_x;          // 0..799
+  wire [9:0] pix_y;          // 0..524
 
   // Pipeline: the colour logic has 2 stages.
   //   stage 1: each module calculates its position and stores the result
@@ -45,8 +97,9 @@ module tt_um_vga_starry_night_lhm(
     hsync_d   <= hsync;
     vsync_d   <= vsync;
     active_d  <= video_active;
-    horizon_d <= (pix_y >= 10'd416);
-    // TinyVGA PMOD
+    horizon_d <= (pix_y >= 10'd416);     // the horizon glow band of the sky
+    // TinyVGA Pmod pinout: bit 7 = HSync, bit 3 = VSync.
+    // R1, G1, B1 are the high bits of the colour. R0, G0, B0 are the low bits.
     uo_reg    <= {hsync_d, B[0], G[0], R[0], vsync_d, B[1], G[1], R[1]};
   end
   assign uo_out = uo_reg;
@@ -71,6 +124,8 @@ module tt_um_vga_starry_night_lhm(
   // ---------- Building blocks ----------
   // Each feature is a separate module. The top module only connects them,
   // so the diagrams workflow can draw it as a block diagram.
+  // Each module gives a "hit" flag (the module draws this pixel) and,
+  // if the colour is not always white, a 6-bit colour.
 
   wire [10:0] frame;
   starry_lhm_frame_counter frame_counter (
@@ -126,12 +181,18 @@ module tt_um_vga_starry_night_lhm(
 endmodule
 
 
-// ---------- Frame counter: +1 at each frame (about 60 per second) ----------
-// Most animations use this counter, so they need no registers of their own.
+// ---------------------------------------------------------------------------
+// Frame counter
+// ---------------------------------------------------------------------------
+// Adds 1 at each frame (60 per second). Most animations take their state
+// from this counter, so they need no registers of their own.
+// The clock of this counter is vsync, not clk: the counter adds 1 at the
+// rising edge of vsync, which is the end of the vertical sync pulse.
+// The counter goes back to 0 after 2048 frames (about 34 s).
 module starry_lhm_frame_counter(
-  input  wire        vsync,
-  input  wire        rst_n,
-  output reg  [10:0] frame
+  input  wire        vsync,   // Vertical sync from hvsync_generator (the clock)
+  input  wire        rst_n,   // Asynchronous reset, active low
+  output reg  [10:0] frame    // Frame number, 0..2047
 );
   always @(posedge vsync, negedge rst_n) begin
     if (~rst_n) frame <= 11'd0;
@@ -140,16 +201,19 @@ module starry_lhm_frame_counter(
 endmodule
 
 
-// ---------- Shooting star (meteor) ----------
-// The position comes from the frame counter, so the meteor needs no registers.
-// In each 128-frame cycle (about 2 s), the meteor moves from x = 0, y = 240
-// 5 pixels right and 1 pixel up per frame.
+// ---------------------------------------------------------------------------
+// Shooting star (meteor)
+// ---------------------------------------------------------------------------
+// A white square of 6 x 6 pixels. Its position comes from the frame counter,
+// so the meteor needs no position registers.
+// In each 128-frame cycle (about 2 s), the meteor starts at x = 0, y = 240.
+// At each frame, it moves 5 pixels to the right and 1 pixel up.
 module starry_lhm_meteor(
   input  wire       clk,
-  input  wire [6:0] frame,
+  input  wire [6:0] frame,    // Low 7 bits of the frame counter
   input  wire [9:0] pix_x,
   input  wire [9:0] pix_y,
-  output reg        hit
+  output reg        hit       // 1 = this pixel is in the meteor (registered)
 );
   localparam [9:0] STAR_SIZE = 10'd6;      // 6 x 6 pixels
 
@@ -164,14 +228,18 @@ module starry_lhm_meteor(
 endmodule
 
 
-// ---------- Background stars: 2 x 2 pixel blocks ----------
-// A hash of the block position decides if a block is a star. The hash uses
-// only XOR gates and needs no registers. About 1 block in 128 is a star.
+// ---------------------------------------------------------------------------
+// Background stars
+// ---------------------------------------------------------------------------
+// Each star is a white block of 2 x 2 pixels. A hash of the block position
+// decides if a block is a star. The hash uses only XOR gates (an xorshift
+// sequence) and no state, so the pattern is the same in each frame.
+// About 1 block in 128 is a star.
 module starry_lhm_starfield(
   input  wire       clk,
   input  wire [9:0] pix_x,
   input  wire [9:0] pix_y,
-  output reg        hit
+  output reg        hit       // 1 = this pixel is in a star (registered)
 );
   wire [17:0] h0 = {pix_y[9:1], pix_x[9:1]};   // 2 x 2 block position
   wire [17:0] h1 = h0 ^ (h0 << 5);
@@ -182,14 +250,19 @@ module starry_lhm_starfield(
 endmodule
 
 
-// ---------- Sparkle stars from a small ROM ----------
+// ---------------------------------------------------------------------------
+// Sparkle stars
+// ---------------------------------------------------------------------------
+// Five sparkle-shaped stars at fixed places. Two 8 x 8 ROMs hold the shape
+// and the bright core. The arms pulse slowly, and each star has its own
+// phase. The colour is blue-white: red = green = level, blue = 3.
 module starry_lhm_sparkles(
   input  wire       clk,
   input  wire [9:0] pix_x,
   input  wire [9:0] pix_y,
-  input  wire [9:0] frame,
-  output wire       hit,
-  output wire [5:0] rgb
+  input  wire [9:0] frame,    // Only bits [6:5] set the pulse step
+  output wire       hit,      // 1 = this pixel is in a sparkle (registered)
+  output wire [5:0] rgb       // Colour of the sparkle pixel (registered)
 );
   // ROM 1: 8x8 sparkle shape. 1 = star pixel. The left bit is column 0.
   function [7:0] shape_row(input [2:0] r);
@@ -256,19 +329,22 @@ module starry_lhm_sparkles(
 endmodule
 
 
-// ---------- Skyline: GitHub contributions in 2021 ----------
+// ---------------------------------------------------------------------------
+// Skyline: GitHub contributions in 2021
+// ---------------------------------------------------------------------------
+// One building for each week (53 weeks). Each building is 11 pixels wide
+// with a 1-pixel gap, so the skyline is 636 pixels wide (x = 0 to 635).
+// The building height comes from the total contributions in that week.
+// Each floor (8 pixels) is one day of the week. Its windows show the
+// contribution level of that day in GitHub greens.
 module starry_lhm_skyline(
   input  wire       clk,
-  input  wire       rst_n,
+  input  wire       rst_n,    // Asynchronous reset of the column counters
   input  wire [9:0] pix_x,
   input  wire [9:0] pix_y,
-  output wire       hit,
-  output wire [5:0] rgb
+  output wire       hit,      // 1 = this pixel is in a building (registered)
+  output wire [5:0] rgb       // Wall, roof or window colour (registered)
 );
-  // One building for each week (53 weeks). Each building is 11 pixels wide
-  // with a 1-pixel gap, so the skyline is 636 pixels wide (x = 0 to 635).
-  // The building height comes from the total contributions in that week.
-  // The windows show the contribution level of each day in GitHub greens.
 
   // Column counters for the current pixel: week = x / 12, wx = x % 12.
   // No divider is necessary. The reset is asynchronous and sets all bits
@@ -350,62 +426,64 @@ module starry_lhm_skyline(
     endcase
   endfunction
 
-  // ROM: contribution level (0..3) of each day. Bits [2d+1:2d] = day d (0 = Sunday).
+  // ROM: contribution level (0..3) of each day, 2 bits per day.
+  // Bits [2d+1:2d] = day d (0 = Sunday). Thus each value reads
+  // Saturday .. Sunday from left to right.
   function [13:0] week_lv(input [5:0] w);
     case (w)
-      6'd0: week_lv = 14'b00000000000000;  // Sat..Sun
-      6'd1: week_lv = 14'b00000100110100;  // Sat..Sun
-      6'd2: week_lv = 14'b01010101000000;  // Sat..Sun
-      6'd3: week_lv = 14'b00010101011110;  // Sat..Sun
-      6'd4: week_lv = 14'b11000001010101;  // Sat..Sun
-      6'd5: week_lv = 14'b00000001011001;  // Sat..Sun
-      6'd6: week_lv = 14'b01110101001010;  // Sat..Sun
-      6'd7: week_lv = 14'b10110101101001;  // Sat..Sun
-      6'd8: week_lv = 14'b11011010011011;  // Sat..Sun
-      6'd9: week_lv = 14'b01000101101001;  // Sat..Sun
-      6'd10: week_lv = 14'b10011110111010;  // Sat..Sun
-      6'd11: week_lv = 14'b00100101110110;  // Sat..Sun
-      6'd12: week_lv = 14'b11010111100001;  // Sat..Sun
-      6'd13: week_lv = 14'b01010111111001;  // Sat..Sun
-      6'd14: week_lv = 14'b11110101100100;  // Sat..Sun
-      6'd15: week_lv = 14'b00101001110111;  // Sat..Sun
-      6'd16: week_lv = 14'b00010000000001;  // Sat..Sun
-      6'd17: week_lv = 14'b10010110010000;  // Sat..Sun
-      6'd18: week_lv = 14'b01101101101111;  // Sat..Sun
-      6'd19: week_lv = 14'b10011011011011;  // Sat..Sun
-      6'd20: week_lv = 14'b10001010001001;  // Sat..Sun
-      6'd21: week_lv = 14'b00010110010110;  // Sat..Sun
-      6'd22: week_lv = 14'b01011010100101;  // Sat..Sun
-      6'd23: week_lv = 14'b01111011011001;  // Sat..Sun
-      6'd24: week_lv = 14'b01100101101100;  // Sat..Sun
-      6'd25: week_lv = 14'b00000101010000;  // Sat..Sun
-      6'd26: week_lv = 14'b00000000000100;  // Sat..Sun
-      6'd27: week_lv = 14'b00000000000000;  // Sat..Sun
-      6'd28: week_lv = 14'b00000001000000;  // Sat..Sun
-      6'd29: week_lv = 14'b00001000010000;  // Sat..Sun
-      6'd30: week_lv = 14'b01100010001101;  // Sat..Sun
-      6'd31: week_lv = 14'b00000000000001;  // Sat..Sun
-      6'd32: week_lv = 14'b00000000000000;  // Sat..Sun
-      6'd33: week_lv = 14'b00000000000000;  // Sat..Sun
-      6'd34: week_lv = 14'b10010000000000;  // Sat..Sun
-      6'd35: week_lv = 14'b01010101010001;  // Sat..Sun
-      6'd36: week_lv = 14'b11100000000000;  // Sat..Sun
-      6'd37: week_lv = 14'b10010100010101;  // Sat..Sun
-      6'd38: week_lv = 14'b00000101010101;  // Sat..Sun
-      6'd39: week_lv = 14'b00000100000000;  // Sat..Sun
-      6'd40: week_lv = 14'b00000000000110;  // Sat..Sun
-      6'd41: week_lv = 14'b00000001010000;  // Sat..Sun
-      6'd42: week_lv = 14'b00000000000000;  // Sat..Sun
-      6'd43: week_lv = 14'b00000000000001;  // Sat..Sun
-      6'd44: week_lv = 14'b00000100000000;  // Sat..Sun
-      6'd45: week_lv = 14'b00000000000000;  // Sat..Sun
-      6'd46: week_lv = 14'b00000001000100;  // Sat..Sun
-      6'd47: week_lv = 14'b01000000100001;  // Sat..Sun
-      6'd48: week_lv = 14'b00000000000100;  // Sat..Sun
-      6'd49: week_lv = 14'b01000000010101;  // Sat..Sun
-      6'd50: week_lv = 14'b00010001000101;  // Sat..Sun
-      6'd51: week_lv = 14'b01000100010101;  // Sat..Sun
-      6'd52: week_lv = 14'b00010001010101;  // Sat..Sun
+      6'd0: week_lv = 14'b00000000000000;
+      6'd1: week_lv = 14'b00000100110100;
+      6'd2: week_lv = 14'b01010101000000;
+      6'd3: week_lv = 14'b00010101011110;
+      6'd4: week_lv = 14'b11000001010101;
+      6'd5: week_lv = 14'b00000001011001;
+      6'd6: week_lv = 14'b01110101001010;
+      6'd7: week_lv = 14'b10110101101001;
+      6'd8: week_lv = 14'b11011010011011;
+      6'd9: week_lv = 14'b01000101101001;
+      6'd10: week_lv = 14'b10011110111010;
+      6'd11: week_lv = 14'b00100101110110;
+      6'd12: week_lv = 14'b11010111100001;
+      6'd13: week_lv = 14'b01010111111001;
+      6'd14: week_lv = 14'b11110101100100;
+      6'd15: week_lv = 14'b00101001110111;
+      6'd16: week_lv = 14'b00010000000001;
+      6'd17: week_lv = 14'b10010110010000;
+      6'd18: week_lv = 14'b01101101101111;
+      6'd19: week_lv = 14'b10011011011011;
+      6'd20: week_lv = 14'b10001010001001;
+      6'd21: week_lv = 14'b00010110010110;
+      6'd22: week_lv = 14'b01011010100101;
+      6'd23: week_lv = 14'b01111011011001;
+      6'd24: week_lv = 14'b01100101101100;
+      6'd25: week_lv = 14'b00000101010000;
+      6'd26: week_lv = 14'b00000000000100;
+      6'd27: week_lv = 14'b00000000000000;
+      6'd28: week_lv = 14'b00000001000000;
+      6'd29: week_lv = 14'b00001000010000;
+      6'd30: week_lv = 14'b01100010001101;
+      6'd31: week_lv = 14'b00000000000001;
+      6'd32: week_lv = 14'b00000000000000;
+      6'd33: week_lv = 14'b00000000000000;
+      6'd34: week_lv = 14'b10010000000000;
+      6'd35: week_lv = 14'b01010101010001;
+      6'd36: week_lv = 14'b11100000000000;
+      6'd37: week_lv = 14'b10010100010101;
+      6'd38: week_lv = 14'b00000101010101;
+      6'd39: week_lv = 14'b00000100000000;
+      6'd40: week_lv = 14'b00000000000110;
+      6'd41: week_lv = 14'b00000001010000;
+      6'd42: week_lv = 14'b00000000000000;
+      6'd43: week_lv = 14'b00000000000001;
+      6'd44: week_lv = 14'b00000100000000;
+      6'd45: week_lv = 14'b00000000000000;
+      6'd46: week_lv = 14'b00000001000100;
+      6'd47: week_lv = 14'b01000000100001;
+      6'd48: week_lv = 14'b00000000000100;
+      6'd49: week_lv = 14'b01000000010101;
+      6'd50: week_lv = 14'b00010001000101;
+      6'd51: week_lv = 14'b01000100010101;
+      6'd52: week_lv = 14'b00010001010101;
       default: week_lv = 14'd0;
     endcase
   endfunction
@@ -451,23 +529,27 @@ module starry_lhm_skyline(
 endmodule
 
 
-// ---------- Colour mixer ----------
+// ---------------------------------------------------------------------------
+// Colour mixer
+// ---------------------------------------------------------------------------
 // Selects the colour of the current pixel by priority:
 // blanking -> skyline -> mascot -> meteor -> fireworks -> sparkle -> star -> sky
+// This module has no registers. All inputs must have the same latency
+// (1 clock after pix_x and pix_y).
 module starry_lhm_mixer(
-  input  wire       video_active,
-  input  wire       horizon,
-  input  wire       is_bldg,
+  input  wire       video_active,   // 0 = blanking: the outputs are black
+  input  wire       horizon,        // 1 = the pixel is in the horizon glow band
+  input  wire       is_bldg,        // Skyline
   input  wire [5:0] bldg_rgb,
-  input  wire       is_mascot,
+  input  wire       is_mascot,      // Club mascot
   input  wire [5:0] mascot_rgb,
-  input  wire       is_star,
-  input  wire       is_fw,
+  input  wire       is_star,        // Shooting star (always white)
+  input  wire       is_fw,          // Fireworks
   input  wire [5:0] fw_rgb,
-  input  wire       is_rom_star,
+  input  wire       is_rom_star,    // Sparkle stars
   input  wire [5:0] rom_rgb,
-  input  wire       is_bg_star,
-  output wire [1:0] R,
+  input  wire       is_bg_star,     // Background stars (always white)
+  output wire [1:0] R,              // Colour of the pixel, 2 bits per channel
   output wire [1:0] G,
   output wire [1:0] B
 );
@@ -488,19 +570,24 @@ module starry_lhm_mixer(
   assign B = video_active ? rgb[1:0] : 2'b00;
 endmodule
 
-// ---------- Fireworks ----------
+
+// ---------------------------------------------------------------------------
+// Fireworks
+// ---------------------------------------------------------------------------
 // Two launchers, 32 frames apart. Each launcher repeats a 64-frame cycle:
 // a rocket rises for 16 frames, the burst grows for 32 frames, and then
 // the launcher waits for 16 frames. The two bursts never overlap, so both
 // launchers share one burst unit. Each new launch uses the next position
 // and colour from the tables.
+// Stage 1 stores the distances from the burst centre and the rocket flags.
+// Stage 2 (after the registers) finds the sparks and the colour.
 module starry_lhm_fireworks(
   input  wire       clk,
   input  wire [9:0] pix_x,
   input  wire [9:0] pix_y,
-  input  wire [9:0] frame,
-  output wire       hit,
-  output wire [5:0] rgb
+  input  wire [9:0] frame,    // Low 10 bits of the frame counter
+  output wire       hit,      // 1 = this pixel is in a rocket, flash or spark
+  output wire [5:0] rgb       // Colour of the firework pixel
 );
 
   // ROM: burst centre {x, y}. Entries 0-7: launcher 0, entries 8-15: launcher 1.
@@ -668,17 +755,22 @@ module starry_lhm_fireworks(
 
 endmodule
 
-// ---------- Club mascot ----------
+
+// ---------------------------------------------------------------------------
+// Club mascot
+// ---------------------------------------------------------------------------
 // The mascot rises from behind the skyline at a random place and time,
 // overshoots a little, bobs up and down, makes its visor glint, and then
 // sinks back down. One appearance in each 256-frame cycle (about 4.3 s).
+// Stage 1 stores the position of the pixel in the logo box.
+// Stage 2 (after the registers) reads the logo ROM.
 module starry_lhm_mascot(
   input  wire        clk,
-  input  wire [10:0] frame,
-  input  wire [9:0] pix_x,
-  input  wire [9:0] pix_y,
-  output wire       hit,
-  output wire [5:0] rgb
+  input  wire [10:0] frame,   // Full frame counter
+  input  wire [9:0]  pix_x,
+  input  wire [9:0]  pix_y,
+  output wire        hit,     // 1 = this pixel is in the mascot
+  output wire [5:0]  rgb      // Colour of the mascot pixel
 );
 
   // 20 x 24 pixel art, 2 bits per pixel. The logo is mirror-symmetric, so the
@@ -753,7 +845,6 @@ module starry_lhm_mascot(
     endcase
   endfunction
 
-
   // Place and start time of each appearance: 8 entries, one for each
   // 256-frame cycle. The values look random, and they need no registers.
   // {x (10 bits), start in steps of 16 frames (3 bits)}
@@ -782,7 +873,7 @@ module starry_lhm_mascot(
   wire       sinking = started && (t >= 8'd112) && (t < 8'd144);
 
   // Bob: a triangle wave of 0..3 pixels with a 32-frame period
-  wire [3:0] bob_wave     = frame[4] ? (4'd15 - frame[3:0]) : frame[3:0];
+  wire [3:0] bob_wave = frame[4] ? (4'd15 - frame[3:0]) : frame[3:0];
   wire [7:0] t_sink  = t - 8'd112;
   wire [7:0] lift    = rising  ? rise_tab(t[4:0]) :
                        holding ? 8'd160 + {6'd0, bob_wave[3:2]} :

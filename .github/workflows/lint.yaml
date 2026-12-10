@@ -1,0 +1,38 @@
+name: lint
+
+# Checks the Verilog sources with Verilator (all warnings on) and looks for
+# tab characters and trailing spaces. See tools/lint.sh and tools/lint.vlt.
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'info.yaml'
+      - 'tools/lint.sh'
+      - 'tools/lint.vlt'
+      - '.github/workflows/lint.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install Verilator
+        run: sudo apt-get update && sudo apt-get install -y verilator
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python packages
+        run: pip install pyyaml
+
+      - name: Lint
+        run: tools/lint.sh
