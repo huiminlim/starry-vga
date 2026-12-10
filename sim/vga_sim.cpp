@@ -27,6 +27,11 @@ int main(int argc, char** argv) {
     top->rst_n = 1;
     top->clk = 0; top->eval();
 
+    // The design registers its outputs, so they come 1 clock after the pixel.
+    // Advance 1 clock, so that each sample below shows the pixel at x, y.
+    tick();
+    top->clk = 0; top->eval();
+
     // After reset the sync generator starts at x = 0, y = 0.
     // The outputs before each rising edge show the current pixel.
     std::vector<uint8_t> img(H_DISPLAY * V_DISPLAY * 3);
