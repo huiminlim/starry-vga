@@ -27,10 +27,13 @@ int main(int argc, char** argv) {
     top->rst_n = 1;
     top->clk = 0; top->eval();
 
-    // The design registers its outputs, so they come 1 clock after the pixel.
-    // Advance 1 clock, so that each sample below shows the pixel at x, y.
-    tick();
-    top->clk = 0; top->eval();
+    // The design has a pipeline register and registered outputs, so the outputs
+    // come 2 clocks after the pixel position. Advance 2 clocks, so that each
+    // sample below shows the pixel at x, y.
+    for (int i = 0; i < 2; i++) {
+        tick();
+        top->clk = 0; top->eval();
+    }
 
     // After reset the sync generator starts at x = 0, y = 0.
     // The outputs before each rising edge show the current pixel.
