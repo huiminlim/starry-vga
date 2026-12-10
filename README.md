@@ -81,6 +81,7 @@ The colour logic has one pipeline register stage, and the outputs are registered
 More detail:
 
 - [Project datasheet](docs/info.md): full description of each layer.
+- [How Starry VGA draws each pixel](https://htmlpreview.github.io/?https://github.com/huiminlim/starry-vga/blob/main/explain/pixel-logic.html): click a pixel of a simulated frame to see the Verilog code of that layer and the hardware that synthesis makes from it. The page also explains the design patterns, such as racing the beam.
 - [Logic paths explained](https://htmlpreview.github.io/?https://github.com/huiminlim/starry-vga/blob/main/explain/logic-paths.html): how the design got from 130 % of a tile to a build that fits, and why it has a pipeline register and an asynchronous reset.
 - [Block diagram and module schematics](diagrams/README.md): drawn from the Verilog code by a GitHub Action.
 - [3D view of the chip layout](https://huiminlim.github.io/starry-vga/): the result of the latest `gds` run.
@@ -168,7 +169,7 @@ sim/        Verilator harness and GIF script for the preview
 tools/      Lint script, lint waivers and diagram script
 docs/       Datasheet text (info.md) and the preview GIF
 diagrams/   Generated block diagram and schematics
-explain/    Explanation page about the logic paths
+explain/    Explanation pages: pixel logic and logic paths
 info.yaml   Tiny Tapeout project settings (title, pins, clock, tiles)
 ```
 
