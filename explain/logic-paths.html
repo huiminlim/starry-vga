@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logic paths in Starry VGA</title>
+<meta name="claude:search" content="An explainer about logic paths and pipeline registers in the Starry VGA Tiny Tapeout chip. It shows why the longest path between flip-flops went from 25 cells to 18 cells, with a before and after switch, a bar chart of path lengths per module, and a diagram of the reset problem that caused unknown X values in the gate-level test. It looks like a green circuit board lab handout.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm lab handout, short plain sentences (Simplified Technical English).
+   IDEA: a timing report drawn on a circuit board: paths are copper traces, registers are pads.
+   PICTURE: one signal path between two flip-flops, with a before / after switch.
+   COLOUR and TYPE: PCB green band, ink on pale board, signal green and one amber warning; IBM Plex Sans + Mono.
+   LAYOUT: finding and key figures first, the path picture, then bars per module, then the reset problem. */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6f3,#0e1411);--panel:light-dark(#ffffff,#16201b);--ink:light-dark(#13201a,#e4ede7);--mut:light-dark(#5a6a61,#9bada3);--line:light-dark(#d5ded8,#2a3a32);--pcb:light-dark(#0d4a35,#0a3426);--hi:light-dark(#15803d,#4ade80);--hiSoft:light-dark(#dcfce7,#163b25);--warn:light-dark(#b45309,#fbbf24);--warnSoft:light-dark(#fef3c7,#3a2a08)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}.wrap{max-width:1100px;margin:0 auto}
+h1,h2,h3{line-height:1.1;text-wrap:balance;margin:0}h2{font-size:clamp(24px,3vw,32px);margin-bottom:10px}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em}
+p{max-width:70ch}.mut{color:var(--mut)}
+pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{background:var(--pcb);color:#eaf5ee;background-image:radial-gradient(circle at 1px 1px,rgba(255,255,255,.09) 1px,transparent 0);background-size:22px 22px}
+.top h1{font-size:clamp(30px,4.6vw,50px);font-weight:700;max-width:18ch}
+.top p{color:#c4dccd;margin:14px 0 26px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kpi{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:clamp(24px,3vw,32px);line-height:1.15;white-space:nowrap}
+.kpi span{color:#c4dccd;font-size:14px}
+.kpi s{color:#9fbfae;text-decoration-thickness:2px;font-weight:400;font-size:.7em;margin-right:6px}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>The longest logic path is now 18 cells, not 25</h1>
+  <p>A pipeline register divides the colour logic into two short steps. The chip has more timing margin, stays in one tile, and passes the gate-level test.</p>
+  <div class="kpis">
+    <div class="kpi"><b><s>25</s>18 cells</b><span>Longest path between flip-flops</span></div>
+    <div class="kpi"><b><s>1–2</s>6–7 ns</b><span>Setup margin, typical corner (the CI log cuts the digits)</span></div>
+    <div class="kpi"><b>80.6 %</b><span>Placement utilisation of the 1x1 tile</span></div>
+    <div class="kpi"><b><s>X</s>Pass</b><span>Gate-level test (<code>gl_test</code>)</span></div>
+  </div>
+</div></header>
+
+<style>
+figure{margin:18px 0 8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+figure svg{display:block;width:100%;min-width:640px;height:auto}
+figcaption{color:var(--mut);font-size:14px;padding:8px 4px 0}
+.seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:10px;overflow:hidden;margin:6px 0 4px}
+.seg button{font:600 15px "IBM Plex Sans",sans-serif;min-height:44px;padding:8px 18px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--pcb);color:#fff}
+.seg button:focus-visible{outline:3px solid var(--hi);outline-offset:-3px}
+svg text{fill:currentColor;font:600 13px "IBM Plex Mono",monospace}
+svg text.s{font:400 12px "IBM Plex Sans",sans-serif;fill:var(--mut)}
+svg .ff{fill:var(--panel);stroke:currentColor;stroke-width:2}
+svg .ffn{fill:var(--hiSoft);stroke:var(--hi);stroke-width:2.5}
+svg .cell{fill:var(--hiSoft);stroke:var(--hi);stroke-width:1.5}
+svg .cellw{fill:var(--warnSoft);stroke:var(--warn);stroke-width:1.5}
+svg .wire{stroke:currentColor;stroke-width:2;fill:none}
+svg .clk{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:5 4;fill:none}
+svg .bud{fill:none;stroke:var(--mut);stroke-width:1.5}
+svg .use{fill:var(--hi)}svg .usew{fill:var(--warn)}
+</style>
+<section class="band"><div class="wrap">
+  <h2>What a logic path is</h2>
+  <p>A flip-flop stores one bit at each clock edge. Between two flip-flops, the signal goes through a chain of logic cells. The signal must go through all the cells before the next clock edge. For VGA, the clock period is 39.7 ns.</p>
+  <p class="mut">If the chain is too long, the second flip-flop stores a wrong value. The tools call this a setup violation.</p>
+  <div class="seg" role="group" aria-label="Design version">
+    <button id="bBefore" aria-pressed="true">Before: 1 step</button><button id="bAfter" aria-pressed="false">After: 2 steps</button>
+  </div>
+  <figure><div class="scroll"><svg id="pathfig" viewBox="0 0 1000 300" role="img" aria-label="The signal path from the pixel position register to the output register, before and after the pipeline register."></svg></div>
+  <figcaption id="pathcap"></figcaption></figure>
+</div></section>
+
+<style>
+.bars{display:grid;gap:8px;margin:14px 0 6px}
+.row{display:grid;grid-template-columns:minmax(120px,210px) minmax(0,1fr) 3.2em;gap:10px;align-items:center;font-size:15px}
+.track{background:var(--line);border-radius:6px;height:22px;position:relative;overflow:hidden}
+.fill{height:100%;border-radius:6px;background:var(--hi)}.fill.w{background:var(--warn)}
+.row b{text-align:right;font-family:"IBM Plex Mono",monospace;white-space:nowrap}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+h3{font-size:18px;margin:8px 0 4px}
+.note{background:var(--hiSoft);border-radius:10px;padding:10px 14px;font-size:15px;max-width:none}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Where the cells are</h2>
+  <p>Each bar shows the number of cells between two flip-flops on one path. In the old design, each path went from the pixel position through a module and then through the colour mixer, in one clock period. The longest complete path was 25 cells. In the new design, each path stops at a pipeline register.</p>
+  <div class="cols">
+    <div><h3>Before: module logic, then the mixer</h3><div class="bars" id="barsB"></div></div>
+    <div><h3>After: step 1 and step 2</h3><div class="bars" id="barsA"></div></div>
+  </div>
+  <p class="note">These cell counts come from a synthesis with Yosys and ABC and the GF180 cell library, before place and route. The real chip tools add buffers, so the counts in the final layout are different. The comparison of before and after stays valid.</p>
+</div></section>
+
+<style>
+table{border-collapse:collapse;width:100%;margin:10px 0 18px;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--mut);font-size:13px}
+.warnbox{background:var(--warnSoft);border-radius:10px;padding:10px 14px;font-size:15px;max-width:none}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Why the gate-level test showed X</h2>
+  <p>The gate-level test simulates the real cells of the chip. At the start, each flip-flop has an unknown value, which the simulator shows as X. The reset must change each X into a known value.</p>
+  <figure><div class="scroll"><svg viewBox="0 0 1000 250" role="img" aria-label="Left: a synchronous reset through a multiplexer keeps the unknown value. Right: an asynchronous reset pin forces the flip-flop to zero.">
+    <text x="20" y="24">Before: synchronous reset</text>
+    <rect class="cellw" x="150" y="70" width="110" height="90" rx="8"/><text x="205" y="110" text-anchor="middle">MUX</text><text class="s" x="205" y="130" text-anchor="middle">select = X</text>
+    <path class="wire" d="M60 90H150M60 140H150M260 115H330"/><text class="s" x="20" y="94">1</text><text class="s" x="20" y="144">1</text>
+    <rect class="ff" x="330" y="80" width="90" height="70" rx="8"/><text x="375" y="112" text-anchor="middle">vpos[0]</text><text class="s" x="375" y="132" text-anchor="middle">flip-flop</text>
+    <path class="wire" d="M420 115H455V190H205V160"/><text x="285" y="106" style="fill:var(--warn)">X</text><text x="436" y="106" style="fill:var(--warn)">X</text>
+    <text class="s" x="20" y="226">The select signal comes from the flip-flop itself. Both data inputs are equal,</text><text class="s" x="20" y="243">but the simulator model of the multiplexer gives X when the select is X.</text>
+    <line class="clk" x1="500" y1="10" x2="500" y2="245"/>
+    <text x="530" y="24">After: asynchronous reset</text>
+    <rect class="ffn" x="700" y="80" width="110" height="70" rx="8"/><text x="755" y="112" text-anchor="middle">vpos[0]</text><text class="s" x="755" y="132" text-anchor="middle">flip-flop</text>
+    <path class="wire" d="M600 115H700M810 115H900M755 190V150"/><text class="s" x="560" y="119">data</text><text x="735" y="208">reset pin</text><text x="870" y="106" style="fill:var(--hi)">0</text>
+    <text class="s" x="530" y="235">The reset pin sets the value directly. The data input has no effect during reset.</text>
+  </svg></div><figcaption>The X stayed hidden for two picture lines. Then the colour logic used <code>vpos[0]</code> in a way that showed the X, at line 2 of the first frame.</figcaption></figure>
+  <p>A real chip does not have this problem, because a real multiplexer gives 1 when both inputs are 1. But the test must pass, and an asynchronous reset is also the more reliable design.</p>
+
+  <h2 style="margin-top:28px">What changed in the design</h2>
+  <table class="stack"><thead><tr><th>Module</th><th>Change</th><th>Effect</th></tr></thead><tbody>
+    <tr><td class="mono">hvsync_generator</td><td>Asynchronous reset for the position and sync registers</td><td>No X in the gate-level simulation</td></tr>
+    <tr><td>All modules</td><td>One pipeline register after the position calculation</td><td>Longest path 25 → 18 cells</td></tr>
+    <tr><td class="mono">fireworks</td><td>The distance uses one subtraction and a bit inversion, not two adders</td><td>Fewer cells, shorter path</td></tr>
+    <tr><td class="mono">skyline</td><td>One comparator gives the building, the roof and the windows</td><td>Fewer cells</td></tr>
+    <tr><td class="mono">mascot</td><td>The logo is mirror-symmetric, so the ROM holds its left half</td><td>Smaller ROM</td></tr>
+  </tbody></table>
+  <p class="warnbox"><b>One limit that you must know:</b> at the slow corner (125 °C, 3.0 V), the timing report still shows setup violations. This was also true before the change. The Tiny Tapeout flow gives a warning for the slow corner and fails only for the typical corner (25 °C, 3.3 V), which now has no violations.</p>
+  <p class="mut" style="font-size:14px">Sources: GDS workflow logs of the repository <code>huiminlim/starry-vga</code> (runs of 10 December 2026) and local synthesis with Yosys 0.33 and the GF180MCU 7-track cell library.</p>
+</div></section>
+
+<script>
+{
+const before={cap:'Before: one long step. The pixel position goes through the position calculation, the lookup and the colour mixer in one clock period. Longest path: 25 cells. Setup margin: about 1 to 2 ns.',
+ stages:[{x:120,w:700,warn:1,n:25,parts:['Subtract','Compare / ROM','Select','Colour mixer']}],regs:[[40,'Pixel','position'],[880,'Output','register']],use:[0.96]};
+const after={cap:'After: two short steps. A pipeline register stores the result of the position calculation. Each step has a full clock period. Longest path: 18 cells. Setup margin: about 6 to 7 ns.',
+ stages:[{x:120,w:310,n:18,parts:['Subtract','Compare']},{x:550,w:270,n:16,parts:['ROM / select','Colour mixer']}],regs:[[40,'Pixel','position'],[470,'Pipeline','register',1],[880,'Output','register']],use:[0.83,0.74]};
+function draw(d){
+  let s='';
+  d.regs.forEach(([x,a,b,n])=>{s+=`<rect class="${n?'ffn':'ff'}" x="${x}" y="70" width="80" height="80" rx="8"/><text x="${x+40}" y="106" text-anchor="middle">${a}</text><text class="s" x="${x+40}" y="126" text-anchor="middle">${b}</text><path class="clk" d="M${x+40} 150V205"/>`});
+  s+=`<path class="clk" d="M40 205H960"/><text class="s" x="40" y="224">clock: one edge every 39.7 ns</text>`;
+  d.stages.forEach((st,i)=>{
+    const n=st.parts.length,g=10,cw=(st.w-g*(n-1))/n;
+    s+=`<path class="wire" d="M${st.x-0} 110H${st.x+st.w+60}"/>`;
+    st.parts.forEach((p,j)=>{const x=st.x+j*(cw+g)+30;s+=`<rect class="${st.warn?'cellw':'cell'}" x="${x}" y="88" width="${cw-10}" height="44" rx="6"/><text class="s" x="${x+(cw-10)/2}" y="114" text-anchor="middle" style="fill:currentColor">${p}</text>`});
+    const bx=st.x+30,bw=st.w;
+    s+=`<text x="${bx}" y="40">${st.n} cells</text><rect class="bud" x="${bx}" y="250" width="${bw}" height="14" rx="4"/><rect class="${st.warn?'usew':'use'}" x="${bx}" y="250" width="${bw*d.use[i]}" height="14" rx="4"/><text class="s" x="${bx}" y="286">part of the clock period that the path uses (approximate)</text>`;
+  });
+  document.getElementById('pathfig').innerHTML=s;document.getElementById('pathcap').textContent=d.cap;
+}
+const bB=document.getElementById('bBefore'),bA=document.getElementById('bAfter');
+const set=a=>{bB.setAttribute('aria-pressed',!a);bA.setAttribute('aria-pressed',a);draw(a?after:before)};
+bB.addEventListener('click',()=>set(false));bA.addEventListener('click',()=>set(true));set(false);
+
+const bars=(id,rows,max)=>{document.getElementById(id).innerHTML=rows.map(([n,v,w])=>`<div class="row"><span>${n}</span><div class="track"><div class="fill${w?' w':''}" style="width:${v/max*100}%"></div></div><b>${v}</b></div>`).join('')};
+bars('barsB',[['Mascot',22,1],['Fireworks',20,1],['Skyline',12],['Meteor',10],['Sparkle stars',6],['Background stars',5],['+ colour mixer (all paths)',5]],25);
+bars('barsA',[['Step 1: skyline colour',18],['Step 1: meteor',15],['Step 1: mascot position',14],['Step 1: fireworks distance',13],['Step 1: sparkle stars',8],['Step 2: lookup + mixer',16]],25);
+}
+</script>
+</body>
+</html>

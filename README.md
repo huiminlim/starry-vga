@@ -5,6 +5,8 @@
 ![Starry VGA preview](docs/starry.gif) 
 
 - [Read the documentation for project](docs/info.md)
+- [Logic paths explained (rendered page)](https://htmlpreview.github.io/?https://github.com/huiminlim/starry-vga/blob/main/explain/logic-paths.html): why the design has a pipeline register and an asynchronous reset
+- [Block diagram and module schematics](diagrams/README.md)
 
 ## What is Tiny Tapeout?
 
