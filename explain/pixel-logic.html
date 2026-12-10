@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Starry VGA draws a pixel</title>
+<meta name="claude:search" content="An interactive explainer of the logic in the Starry VGA Tiny Tapeout chip, written by its author. Click a pixel of a simulated frame to see which module drew it, the Verilog for that layer, and the flip-flops, gates and ROMs that synthesis built from it. Further down are the sync counters, the pipeline, a table of what each Verilog construct costs, cell area per module, and the design patterns behind it, such as racing the beam. It looks like a lab handout on a green circuit board.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: the person who built the chip, explaining it to a friend. Plain and a little dry.
+   IDEA: the same circuit-board handout as the logic-path page. Verilog on the left, the cells it becomes on the right.
+   COLOUR: PCB green band, ink on pale board. Green = gates, blue = flip-flops, dashed grey = wires (0 cells).
+   LAYOUT: the idea and key figures, the pixel inspector, the shared parts, a construct table, then area per module. */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6f3,#0e1411);--panel:light-dark(#ffffff,#16201b);--ink:light-dark(#13201a,#e4ede7);--mut:light-dark(#5a6a61,#9bada3);--line:light-dark(#d5ded8,#2a3a32);--pcb:light-dark(#0d4a35,#0a3426);--hi:light-dark(#15803d,#4ade80);--hiSoft:light-dark(#dcfce7,#163b25);--ff:light-dark(#3447b8,#9db0ff);--ffSoft:light-dark(#e4e9ff,#1b2452);--warn:light-dark(#b45309,#fbbf24);--warnSoft:light-dark(#fef3c7,#3a2a08)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}.wrap{max-width:1100px;margin:0 auto}
+h1,h2,h3{line-height:1.12;text-wrap:balance;margin:0}h2{font-size:clamp(24px,3vw,32px);margin-bottom:10px}h3{font-size:20px}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em}
+p{max-width:70ch;margin:0 0 12px}.mut{color:var(--mut)}
+button{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--pcb);color:#eaf5ee;background-image:radial-gradient(circle at 1px 1px,rgba(255,255,255,.09) 1px,transparent 0);background-size:22px 22px}
+.top h1{font-size:clamp(30px,4.6vw,50px);font-weight:700;max-width:18ch}
+.top p{color:#c4dccd;margin:14px 0 26px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kpi{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:clamp(24px,3vw,32px);line-height:1.15;white-space:nowrap}
+.kpi span{color:#c4dccd;font-size:14px}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>How Starry VGA draws each pixel</h1>
+  <p>Starry VGA never holds a frame. About 25 million times a second it is handed a position on the screen and a frame number, and roughly 1,500 gates work out what colour that one pixel should be. Each part of the sky is below, with the Verilog I wrote for it next to what the synthesis tool built.</p>
+  <div class="kpis">
+    <div class="kpi"><b>0 bits</b><span>of frame buffer. Storing one 640 × 480 frame at 6 bits a pixel would take 1,843,200.</span></div>
+    <div class="kpi"><b>25.175 MHz</b><span>The pixel clock. Every tick is one pixel.</span></div>
+    <div class="kpi"><b>109</b><span>flip-flops in the whole design</span></div>
+    <div class="kpi"><b>1,635</b><span>cells after synthesis, according to the GDS run</span></div>
+  </div>
+</div></header>
+
+<style>
+.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:16px}
+.kind{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:8px;align-content:start}
+.kind pre{margin:0;background:light-dark(#0f1a15,#0a100d);color:#d7e6dc;border-radius:8px;padding:10px 12px;font:500 13px/1.5 "IBM Plex Mono",monospace;overflow-x:auto}
+.kind p{margin:0;font-size:15px}
+.tag{display:inline-block;justify-self:start;font:600 12.5px "IBM Plex Mono",monospace;padding:3px 9px;border-radius:999px}
+.tag.ff{background:var(--ffSoft);color:var(--ff)}.tag.gate{background:var(--hiSoft);color:var(--hi)}.tag.rom{background:var(--hiSoft);color:var(--hi);outline:1.5px dashed var(--hi);outline-offset:-1.5px}.tag.wire{background:transparent;color:var(--mut);outline:1.5px dashed var(--mut);outline-offset:-1.5px}
+</style>
+<section class="band"><div class="wrap">
+  <h2>What Verilog turns into</h2>
+  <p>Synthesis reads the Verilog and picks cells out of the GF180 library. Every line of the design ends up as one of three things.</p>
+  <div class="kinds">
+    <div class="kind"><span class="tag ff">Flip-flop</span>
+      <pre>always @(posedge clk)
+  hit &lt;= inside;</pre>
+      <p>A flip-flop holds one bit and only changes on a clock edge. Every bit of a <code>reg</code> that you assign in a clocked block costs one of them.</p></div>
+    <div class="kind"><span class="tag gate">Gates</span>
+      <pre>wire [9:0] mdx = pix_x - star_x;
+wire inside = (mdx &lt; 10'd6);</pre>
+      <p>Gates remember nothing. Change an input and the output follows a moment later. Adders, comparators, multiplexers and <code>case</code> tables (the ROMs) are all gates wired together.</p></div>
+    <div class="kind"><span class="tag wire">Wires only</span>
+      <pre>wire [5:0] cell_x = pix_x[9:4];
+wire [9:0] x4 = {frame, 2'b00};</pre>
+      <p>Picking bits out of a signal, gluing signals together and shifting by a fixed amount use no cells at all, because they only change which wire goes where. So dividing by 16 is free.</p></div>
+  </div>
+</div></section>
+
+<style>
+.insp{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:22px;margin-top:14px;align-items:start}
+@media(max-width:860px){.insp{grid-template-columns:minmax(0,1fr)}}
+.screen{background:#000;border-radius:12px;padding:8px;border:1px solid var(--line)}
+.screen canvas{display:block;width:100%;height:auto;image-rendering:pixelated;cursor:crosshair;border-radius:6px;aspect-ratio:4/3;background:#00003f}
+.read{font:500 13.5px "IBM Plex Mono",monospace;color:var(--mut);min-height:1.6em;margin:8px 2px 0}
+.seg{display:inline-flex;flex-wrap:wrap;border:1.5px solid var(--ink);border-radius:10px;overflow:hidden}
+.seg button{font-weight:600;font-size:15px;min-height:44px;padding:8px 16px;border:0;background:transparent;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--pcb);color:#fff}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:12px 0 0}
+.ctl label{display:inline-flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+.ctl input{width:20px;height:20px;accent-color:var(--hi)}
+.chips{display:grid;gap:8px}
+.chip{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;min-height:48px;padding:8px 12px;background:var(--panel);border:1.5px solid var(--line);border-radius:10px;cursor:pointer}
+.chip i{width:18px;height:18px;border-radius:50%;border:3px solid #0b0b45}
+.chip b{font-weight:600}.chip span{font:500 12.5px "IBM Plex Mono",monospace;color:var(--mut)}
+.chip[aria-pressed=true]{border-color:var(--hi);background:var(--hiSoft)}
+.chip[aria-pressed=true] span{color:var(--hi)}
+.order{font-size:14px;color:var(--mut);margin:0 0 8px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Click a pixel to see what drew it</h2>
+  <p>This frame came out of a simulation of the real Verilog, and the simulation also logged which module won each pixel. Click anywhere on it, or pick a layer from the list.</p>
+  <div class="insp">
+    <div>
+      <div class="screen"><canvas id="cv" width="640" height="480" role="img" aria-label="Simulated VGA frame of Starry VGA. Click a pixel to select the layer that drew it."></canvas></div>
+      <p class="read" id="read">Hover over the picture.</p>
+      <div class="ctl">
+        <div class="seg" role="group" aria-label="Frame">
+          <button type="button" data-f="24" aria-pressed="false">Frame 24</button>
+          <button type="button" data-f="60" aria-pressed="false">Frame 60</button>
+          <button type="button" data-f="76" aria-pressed="true">Frame 76</button>
+        </div>
+        <label for="dim"><input type="checkbox" id="dim" checked> Dim the other layers</label>
+      </div>
+    </div>
+    <div>
+      <p class="order">Listed in priority order. Where two layers want the same pixel, the one higher up gets it.</p>
+      <div class="chips" id="chips"></div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.det{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,2.4vw,26px);margin-top:18px}
+.det header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;margin-bottom:6px}
+.det header code{color:var(--mut)}
+.nums{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
+.nums span{font:600 13px "IBM Plex Mono",monospace;border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
+.pair{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:860px){.pair{grid-template-columns:minmax(0,1fr)}}
+.colh{font:600 13px "IBM Plex Mono",monospace;color:var(--mut);margin:0 0 8px;text-transform:none}
+.code{background:light-dark(#0f1a15,#0a100d);color:#d7e6dc;border-radius:12px;padding:12px 0;font:500 13px/1.7 "IBM Plex Mono",monospace;overflow-x:auto}
+.code .ln{display:grid;grid-template-columns:34px max-content;padding:0 14px 0 0;white-space:pre;border-left:3px solid transparent}
+.code .ln i{font-style:normal;text-align:center;color:#7fa391;font-weight:600}
+.code .ln[data-b]{cursor:default}
+.code .ln.on{background:rgba(74,222,128,.16);border-left-color:#4ade80}
+.code .ln.on i{color:#4ade80}
+.code .cm{color:#8fb3a0}
+.hw{display:grid;gap:0}
+.blk{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg)}
+.blk .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:600 13px "IBM Plex Mono",monospace;background:var(--ink);color:var(--bg)}
+.blk b{display:block;font-weight:600}
+.blk p{margin:2px 0 0;font-size:14.5px;color:var(--mut)}
+.blk .tag{margin-bottom:4px}
+.blk.ff{border-color:var(--ff)}.blk.gate,.blk.rom{border-color:var(--hi)}.blk.rom,.blk.wire{border-style:dashed}
+.blk.on{background:var(--hiSoft)}.blk.ff.on{background:var(--ffSoft)}
+.hw .arrow{justify-self:start;margin-left:25px;width:2px;height:14px;background:var(--mut)}
+.note{margin:16px 0 0;padding:12px 14px;border-left:4px solid var(--warn);background:var(--warnSoft);font-size:15px;max-width:none}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="det" id="det"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Three things every pixel depends on</h2>
+  <p>Before any layer can draw, something has to say where the beam is and which frame it is. Afterwards, something has to carry the finished colour out to the pins.</p>
+  <div class="det" id="part-hv"></div>
+  <div class="det" id="part-fc"></div>
+  <div class="det" id="part-out"></div>
+</div></section>
+
+<style>
+table{border-collapse:collapse;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top;font-size:15px}
+th{font-size:13px;color:var(--mut);font-weight:600}
+tr:last-child td{border-bottom:0}
+.tw{overflow-x:auto;margin-top:14px}
+.tw table{min-width:620px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>What each Verilog construct costs</h2>
+  <div class="tw"><table>
+    <thead><tr><th>Verilog construct</th><th>Hardware</th><th>Example in Starry VGA</th></tr></thead>
+    <tbody>
+      <tr><td><code>always @(posedge clk) q &lt;= d;</code></td><td><span class="tag ff">Flip-flop</span> one per bit</td><td>The output register, 8 flip-flops</td></tr>
+      <tr><td><code>always @(posedge clk or posedge reset)</code></td><td><span class="tag ff">Flip-flop</span> with a reset pin, a cell about 17 % bigger</td><td>The <code>hpos</code> and <code>vpos</code> counters</td></tr>
+      <tr><td><code>a + b</code>, <code>a - b</code></td><td><span class="tag gate">Gates</span> a chain of full adders</td><td><code>pix_x - star_x</code> in the meteor</td></tr>
+      <tr><td><code>a == b</code>, <code>a &lt; b</code></td><td><span class="tag gate">Gates</span> a comparator</td><td><code>mdx &lt; STAR_SIZE</code></td></tr>
+      <tr><td><code>sel ? a : b</code></td><td><span class="tag gate">Gates</span> a multiplexer</td><td>The mixer's priority chain</td></tr>
+      <tr><td><code>a ^ b</code></td><td><span class="tag gate">Gates</span> one XOR per bit</td><td>The starfield hash</td></tr>
+      <tr><td><code>case</code> with constants in a function</td><td><span class="tag rom">ROM</span> a table built from gates. There is no memory block.</td><td><code>bldg_top</code>, <code>logo_row</code>, <code>fw_pos</code></td></tr>
+      <tr><td><code>x[9:4]</code>, <code>{a, b}</code>, <code>x &lt;&lt; 2</code></td><td><span class="tag wire">Wires only</span> 0 cells</td><td><code>cell_x = pix_x[9:4]</code>, a divide by 16</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<style>
+.bars{display:grid;gap:10px;margin-top:16px}
+.bar{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) minmax(0,auto);gap:6px 14px;align-items:center}
+@media(max-width:640px){.bar{grid-template-columns:minmax(0,1fr) auto}.bar .tr{grid-column:1/-1;grid-row:2}}
+.bar code{font-weight:600}
+.tr{height:18px;background:var(--line);border-radius:5px;display:flex;overflow:hidden}
+.tr u,.tr s{display:block;height:100%;text-decoration:none}.tr u{background:var(--hi)}.tr s{background:var(--ff)}
+.bar .v{font:500 13px "IBM Plex Mono",monospace;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--mut);margin-top:14px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Where the cells go</h2>
+  <p>Fireworks is the biggest module because it does the most arithmetic per pixel. The starfield is the smallest, at 30 cells for every background star on the screen.</p>
+  <div class="bars">
+    <div class="bar"><code>fireworks</code><div class="tr"><s style="width:9.1%"></s><u style="width:90.9%"></u></div><span class="v">610 cells · 18 FF · 12,585 µm²</span></div>
+    <div class="bar"><code>mascot</code><div class="tr" style="width:65.8%"><s style="width:18.4%"></s><u style="width:81.6%"></u></div><span class="v">398 cells · 24 FF · 8,285 µm²</span></div>
+    <div class="bar"><code>skyline</code><div class="tr" style="width:63%"><s style="width:15%"></s><u style="width:85%"></u></div><span class="v">391 cells · 17 FF · 7,927 µm²</span></div>
+    <div class="bar"><code>hvsync_generator</code><div class="tr" style="width:25%"><s style="width:52.4%"></s><u style="width:47.6%"></u></div><span class="v">115 cells · 22 FF · 3,148 µm²</span></div>
+    <div class="bar"><code>meteor</code><div class="tr" style="width:20.5%"><s style="width:2.5%"></s><u style="width:97.5%"></u></div><span class="v">133 cells · 1 FF · 2,584 µm²</span></div>
+    <div class="bar"><code>frame_counter</code><div class="tr" style="width:10%"><s style="width:65.4%"></s><u style="width:34.6%"></u></div><span class="v">31 cells · 11 FF · 1,256 µm²</span></div>
+    <div class="bar"><code>sparkles</code><div class="tr" style="width:9.1%"><s style="width:16.7%"></s><u style="width:83.3%"></u></div><span class="v">59 cells · 3 FF · 1,144 µm²</span></div>
+    <div class="bar"><code>starfield</code><div class="tr" style="width:8.5%"><s style="width:6%"></s><u style="width:94%"></u></div><span class="v">30 cells · 1 FF · 1,067 µm²</span></div>
+    <div class="bar"><code>top module</code><div class="tr" style="width:6.5%"><s style="width:93.8%"></s><u style="width:6.2%"></u></div><span class="v">25 cells · 12 FF · 814 µm²</span></div>
+    <div class="bar"><code>mixer</code><div class="tr" style="width:5.6%"><u style="width:100%"></u></div><span class="v">46 cells · 0 FF · 707 µm²</span></div>
+  </div>
+  <div class="key"><span><i style="background:var(--ff)"></i>Flip-flops (FF)</span><span><i style="background:var(--hi)"></i>Gates</span></div>
+  <p class="mut" style="margin-top:14px;font-size:14px;max-width:none">These numbers are from my own Yosys run with the GF180 cell library, one module at a time, before placement. Bar length is cell area. The GDS workflow squeezes harder and reports 1,635 cells for the whole design, with the same 109 flip-flops.</p>
+</div></section>
+
+<style>
+.cmp{display:grid;gap:10px;margin:18px 0 6px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.flow b{flex:0 0 180px;font-weight:600;padding-right:12px}
+.flow span{font:600 13px "IBM Plex Mono",monospace;border:1.5px solid var(--line);border-radius:8px;padding:6px 10px;white-space:nowrap}
+.flow span.g{border-color:var(--hi);background:var(--hiSoft);color:var(--hi)}
+.flow span.m{border-color:var(--warn);background:var(--warnSoft);color:var(--warn)}
+.flow em{flex:0 0 22px;height:2px;background:var(--mut)}
+@media(max-width:640px){.flow b{flex-basis:100%}}
+.pats{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:18px}
+.pat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:8px;align-content:start}
+.pat p{margin:0;font-size:15px;max-width:none}
+.pat .here{border-top:1px solid var(--line);padding-top:8px;color:var(--mut)}
+.pat .here strong{color:var(--ink);font-weight:600}
+.anim{display:block;width:100%;height:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.anim text{font:600 11px "IBM Plex Mono",monospace;fill:var(--mut)}
+.anim .w{stroke:var(--mut);stroke-width:1.5;fill:none}
+.anim .ffb{fill:var(--ffSoft);stroke:var(--ff);stroke-width:1.5}.anim .ffb+text,.anim .tf{fill:var(--ff)}
+.anim .gb{fill:var(--hiSoft);stroke:var(--hi);stroke-width:1.5}.anim .tg{fill:var(--hi)}
+.anim .tr2{fill:var(--line)}.anim .fl{fill:var(--hi);transform-box:fill-box;transform-origin:left center}
+.anim .tok{fill:var(--warn)}.anim .lamp{fill:var(--hi)}.anim .ring{fill:none;stroke:var(--warn);stroke-width:2}
+.anim .bit{fill:var(--ff)}
+.a-bx{transform:translateX(90px);animation:ap-bx 1s linear infinite}
+.a-by{transform:translateY(28px);animation:ap-by 6s steps(6) infinite}
+@keyframes ap-bx{from{transform:translateX(0)}to{transform:translateX(168px)}}
+@keyframes ap-by{from{transform:translateY(0)}to{transform:translateY(84px)}}
+.a-tok{transform:translateX(103px);animation:ap-tok 3s linear infinite}
+@keyframes ap-tok{0%,8%{transform:translateX(0);opacity:1}33%,41%{transform:translateX(103px);opacity:1}66%,90%{transform:translateX(206px);opacity:1}100%{transform:translateX(206px);opacity:0}}
+.a-clk{animation:ap-clk 1s steps(1) infinite}
+@keyframes ap-clk{0%{opacity:1}18%{opacity:.2}}
+.a-h{transform:scaleX(.6);animation:ap-fill 1s linear infinite}
+.a-v{transform:scaleX(.375);animation:ap-fill 8s steps(8) infinite}
+@keyframes ap-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.a-hs{opacity:.2;animation:ap-hs 1s steps(1) infinite}
+@keyframes ap-hs{0%{opacity:.2}82%{opacity:1}94%{opacity:.2}}
+.a-m{animation:6s steps(1) infinite}
+.a-fwl{animation-name:ap-on33}.a-skl{animation-name:ap-on66}
+.a-fwr{opacity:0;animation-name:ap-mid}.a-syr{opacity:0;animation-name:ap-first}
+@keyframes ap-on33{0%{opacity:.12}33%{opacity:1}}
+@keyframes ap-on66{0%{opacity:.12}66%{opacity:1}}
+@keyframes ap-mid{0%{opacity:0}33%{opacity:1}66%{opacity:0}}
+@keyframes ap-first{0%{opacity:1}33%{opacity:0}}
+.a-fwo{animation-name:ap-sw33}.a-sko,.a-skr{animation-name:ap-sw66}
+@keyframes ap-sw33{0%{opacity:0}33%{opacity:1}}
+@keyframes ap-sw66{0%{opacity:0}66%{opacity:1}}
+.a-b0{animation:ap-bit 1s steps(1) infinite}.a-b1{animation:ap-bit 2s steps(1) infinite}.a-b2{opacity:.2;animation:ap-bit 4s steps(1) infinite}
+@keyframes ap-bit{0%{opacity:.2}50%{opacity:1}}
+.a-met{transform:translate(93px,-9px);animation:ap-met 4s steps(8) infinite}
+@keyframes ap-met{from{transform:translate(0,0)}to{transform:translate(248px,-24px)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>The patterns this design is built from</h2>
+  <p>None of this is new. The design leans on four patterns that turn up in most FPGA video projects, and a fifth that I picked because the tile is so small.</p>
+
+  <div class="cmp" role="group" aria-label="A frame buffer design compared with this design">
+    <div class="flow"><b>With a frame buffer</b><span>x, y counters</span><em></em><span class="m">memory, 1,843,200 bits</span><em></em><span>colour</span></div>
+    <div class="flow"><b>Starry VGA</b><span>x, y counters + frame number</span><em></em><span class="g">about 1,500 gates</span><em></em><span>colour</span></div>
+  </div>
+
+  <div class="pats">
+    <div class="pat"><h3>Racing the beam</h3>
+      <svg class="anim" viewBox="0 0 300 110" role="img" aria-label="Animation: a beam sweeps across a small screen line by line, one pixel at a time.">
+        <rect x="60" y="10" width="180" height="90" rx="6" fill="#00003f"/>
+        <g stroke="#ffffff" stroke-opacity=".14" stroke-width="1"><path d="M66 20h168M66 34h168M66 48h168M66 62h168M66 76h168M66 90h168"/></g>
+        <g fill="#ffffff"><rect x="96" y="27" width="3" height="3"/><rect x="188" y="41" width="3" height="3"/><rect x="132" y="55" width="3" height="3"/><rect x="214" y="69" width="3" height="3"/><rect x="84" y="83" width="3" height="3"/></g>
+        <g class="a-by"><g class="a-bx"><rect x="46" y="19" width="20" height="2" fill="#fbbf24" opacity=".55"/><circle cx="66" cy="20" r="4" fill="#fbbf24"/></g></g>
+        <text x="8" y="52">x, y</text><text x="8" y="66">frame</text><text x="246" y="52">1 pixel</text><text x="246" y="66">a clock</text>
+      </svg>
+      <p>A monitor draws left to right and top to bottom, one pixel per clock. The logic works out each pixel's colour at the moment the beam gets there, as a function of x, y and the frame number, and keeps nothing afterwards. The name comes from the Atari 2600, which had far too little memory to hold a frame. A fragment shader on a GPU is the same idea in software.</p>
+      <p class="here"><strong>Here:</strong> every layer module is one of these functions, and the chip stores 0 bits of picture.</p></div>
+    <div class="pat"><h3>Synchronous RTL</h3>
+      <svg class="anim" viewBox="0 0 300 110" role="img" aria-label="Animation: a value moves from one flip-flop through logic to the next flip-flop, one step for each clock tick.">
+        <path class="w" d="M64 52h10M124 52h9M167 52h10M227 52h9"/>
+        <rect class="ffb" x="30" y="30" width="34" height="44" rx="4"/><text class="tf" x="47" y="24" text-anchor="middle">FF</text>
+        <rect class="gb" x="74" y="38" width="50" height="28" rx="14"/><text class="tg" x="99" y="24" text-anchor="middle">logic</text>
+        <rect class="ffb" x="133" y="30" width="34" height="44" rx="4"/><text class="tf" x="150" y="24" text-anchor="middle">FF</text>
+        <rect class="gb" x="177" y="38" width="50" height="28" rx="14"/><text class="tg" x="202" y="24" text-anchor="middle">logic</text>
+        <rect class="ffb" x="236" y="30" width="34" height="44" rx="4"/><text class="tf" x="253" y="24" text-anchor="middle">FF</text>
+        <circle class="tok a-tok" cx="47" cy="52" r="7"/>
+        <rect class="bit a-clk" x="118" y="88" width="11" height="11" rx="2"/><text x="136" y="98">clk tick</text>
+      </svg>
+      <p>All the logic sits between flip-flops, and one clock moves everything forward a step. When the logic between two flip-flops takes too long, you put another row of flip-flops in the middle. That is pipelining, and it is the standard fix on FPGAs and ASICs alike.</p>
+      <p class="here"><strong>Here:</strong> one register stage inside each layer and one at the outputs, so a colour reaches the pins 2 clocks after its position.</p></div>
+    <div class="pat"><h3>Raster timing generator</h3>
+      <svg class="anim" viewBox="0 0 300 110" role="img" aria-label="Animation: the column counter fills quickly, the line counter steps once each time it wraps, and the sync lamp lights near the end of each line.">
+        <text x="10" y="31">hpos</text><rect class="tr2" x="60" y="20" width="220" height="14" rx="3"/><rect class="fl a-h" x="60" y="20" width="220" height="14" rx="3"/>
+        <rect class="ring" x="240.4" y="17" width="26.4" height="20" rx="3"/>
+        <text x="10" y="63">vpos</text><rect class="tr2" x="60" y="52" width="220" height="14" rx="3"/><rect class="fl a-v" x="60" y="52" width="220" height="14" rx="3"/>
+        <text x="10" y="95">hsync</text><rect class="tok a-hs" x="60" y="84" width="14" height="14" rx="3"/><text x="82" y="95">pulses near the end of a line</text>
+      </svg>
+      <p>Two counters, one for the column and one for the line, with comparators that fire the sync pulses at fixed counts. Every VGA design starts with one of these.</p>
+      <p class="here"><strong>Here:</strong> <code>hvsync_generator</code> counts 800 columns by 525 lines, of which 640 by 480 are visible. The module started life in the 8bitworkshop Verilog examples.</p></div>
+    <div class="pat"><h3>Layers and a priority mixer</h3>
+      <svg class="anim" viewBox="0 0 300 110" role="img" aria-label="Animation: when no layer hits, the pixel is sky. When fireworks hit, the pixel is fireworks. When the skyline also hits, the skyline wins.">
+        <path class="w" d="M100 26h50M100 55h50M100 84h50M196 55h30"/>
+        <text x="10" y="30">Skyline</text><circle class="lamp a-m a-skl" cx="92" cy="26" r="6"/><rect class="ring a-m a-skr" x="5" y="14" width="96" height="24" rx="5"/>
+        <text x="10" y="59">Fireworks</text><circle class="lamp a-m a-fwl" cx="92" cy="55" r="6"/><rect class="ring a-m a-fwr" x="5" y="43" width="96" height="24" rx="5"/>
+        <text x="10" y="88">Sky</text><rect class="ring a-m a-syr" x="5" y="72" width="96" height="24" rx="5"/>
+        <rect class="gb" x="150" y="12" width="46" height="86" rx="6"/><text class="tg" x="173" y="59" text-anchor="middle">mixer</text>
+        <rect x="226" y="38" width="50" height="34" rx="4" fill="#00003f"/><rect class="a-m a-fwo" x="226" y="38" width="50" height="34" rx="4" fill="#55ff55"/><rect class="a-m a-sko" x="226" y="38" width="50" height="34" rx="4" fill="#55559f"/>
+        <text x="251" y="90" text-anchor="middle">pixel</text>
+      </svg>
+      <p>Each layer says whether it wants the pixel and what colour it would paint. A chain of multiplexers gives the pixel to the highest-priority layer that wants it. Old game consoles handled sprites and backgrounds the same way.</p>
+      <p class="here"><strong>Here:</strong> seven layers, with the skyline first and the sky last.</p></div>
+    <div class="pat"><h3>State from a counter</h3>
+      <svg class="anim" viewBox="0 0 300 110" role="img" aria-label="Animation: a binary frame counter counts up, and a square moves one step right and up for each count.">
+        <text x="10" y="29">frame</text>
+        <rect class="bit a-b2" x="62" y="14" width="20" height="20" rx="3"/><rect class="bit a-b1" x="88" y="14" width="20" height="20" rx="3"/><rect class="bit a-b0" x="114" y="14" width="20" height="20" rx="3"/>
+        <text x="146" y="29">+1 each frame</text>
+        <path class="w" d="M20 88h260" stroke-dasharray="2 6"/>
+        <rect class="tok a-met" x="20" y="74" width="9" height="9"/>
+        <text x="20" y="104">position = 5 × frame</text>
+      </svg>
+      <p>A moving object normally needs registers to remember where it is. In this design the position is worked out from the frame counter every time it is needed, which is why the meteor, the mascot and the fireworks have no position registers. The price is that the animation is a fixed loop and cannot react to anything.</p>
+      <p class="here"><strong>Here:</strong> the 11 flip-flops of the frame counter drive every animation, and the loop repeats after 2,048 frames.</p></div>
+  </div>
+
+  <h3 style="margin-top:30px">What I would change for an FPGA</h3>
+  <p style="margin-top:8px">The same Verilog should run on an FPGA as it is. A few choices only make sense on a small ASIC, where every gate takes up area.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Choice</th><th>On this chip</th><th>Usual on an FPGA</th></tr></thead>
+    <tbody>
+      <tr><td>5 × frame</td><td>A shift and one adder</td><td>The multiplier blocks are already there, so a plain <code>*</code> costs nothing extra</td></tr>
+      <tr><td>ROMs</td><td><code>case</code> tables turned into gates</td><td>Lookup tables or block RAM</td></tr>
+      <tr><td>Frame counter clock</td><td>Clocked by <code>vsync</code></td><td>One clock everywhere, with a clock enable for slow counters</td></tr>
+      <tr><td>Reset</td><td>Asynchronous, which the gate-level test needed</td><td>Often synchronous</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<script>
+const FRAMES = {"24": {"img": "data:image/png;base64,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", "map": "data:image/png;base64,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"}, "60": {"img": "data:image/png;base64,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", "map": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAHgCAAAAAAQuoM4AAALdUlEQVR42u3d3XkbORJG4fI8DAShMBSFsqEwFIbCUPZC65G0lmh2NxooAO+5mPGMSYnq/niEnyLq1yOAfvzjEkAAIYDA4AF8POo/EnXvQr4rz4Doyq/fb4lHlC3vs02PRlS5tjNedQZEDgPOao2eDn//HuN56/tXfM7PwYBgwH3vrTYOC6PdKvfmp7vFgGBAhIVoQAAhgIAAQgABAYQAAgIYZ1W4nVkf9/G1x6p//PnVnvFzMCBi8Z2Q/Xu6Z+4Gf/3a6h/r3JM//5YBMY8BX/MEm2SqRjEJAQNueZ/w11wVyQwIBgQYEAIICCAEEBBACCAggBDA6F6V1qZuLxJVE8bElZmfH8mACDshJ++otqsbjITn25zxSuq9bgZEPgOuVI0x2jmHs90FBsSMY8BxKnLX8me+O8GAMAtGWIgGBBACCEwQwPvdpQUDQgABAUQMtA54vFvj+wDw6upG/moUBgQDVp3/fvmvqx3hhA7NdBcYEPPtBdcbAz4imvX1jWGrmUeuxmFAzFgNc08xB27XsTxnx/YRKrIZEAyIsBMCqIgGAwICCAEEBBACCDQJ4Laz7pyMF5P062VAhHXAhevRVu/Xy4BgwDF7prepcgm2PvV0NAYEA85aj9euHnHcfsUMCAZEWIgGBBACCAggYpXzFgUQAggBBGLRdcD9K+ztumD23c24D3Te4tZqHAaEnZA5+/XW6Vd8f3reYtsresbVYkBkMuB6/WpHsPq7BcuUV54BMc8YcMR+tWOw9bSxcfo1MyC6cqn5xUrFR6HunSjGgICKaDAgIIAQQEAAIYAQwJj7nL0zz9U79rXznPjX63xIBkRYB+xakZyzInuVfsUMiBkNOE41xur9ek1CwIA9z4fD2hXpDAizYISFaEAAIYCAAEIAAQGEAAJDBfB5pZg+w5Ggoi/TXWBARLKdkLbnw2HPtZ3nTjAg7AWP360yZ7fOEapxGBAM2Ltjed6O7fNXZDMgGBBhIRoQQAggEGOeEf3XOdAtIiLezB8z9WpjQDBgnb3IUvk0fQ7b468y2JVnQOQwYDmhIwiiareVYiEa8CsYAggIIAQQSNQt83+bHW+tnwoGBFYO4PZPurb4bOz79xjvs9Dfv+Jzfg4GxExjwF6fySgndXd/HNp/KIPuX5TD+zCvd0moHMC3Lk9F2Ioby57RtAPTWPWPbU/GMAbE6gbM2autXa+6WLoimwFhDIiwEA0IIAQQEEAIICCAEEBgmAC+VjGmV0h0qOjLetUZEJFoJ6T9Kel49RrPeeUZEPaC+1aj5KzGmbky8/MjGRAMOHJFct6K7DF61TEgGBBhIRoQQIQPpkf3c4VuPibMgIAAQgABAcRiAWx5Phy2XePZ7sKl85lY4ZyssBPSYmdR5UiW/dxcd8IYENkM2PZ8uD7c4zr0OYfz3AkGRLZJSDl0rvJoHbsjfY/MVx+9ryKZAWEMuBr3iIgdo8D/fPonGBAWoke13+8/XSWAAcGAC3E9MAYEA8Is2E4IGBDGgNFkh7RFt8nj3TqxtxqHAWEMeO478pHSoTn92f58SAZEDgOuWo+2er9es2AwYM8TMtG3Xy8DggGBmGMh+hax93O9Nx8JDltxgABCAAEBhFkwwIAIyzCxZj3eI8KuzamnozEgjAFnrcdrV484br/ilr+CbxFhswPZxoA1+vWW6qdR1ehXXHa+tkh5Ulc5pRrHGBCrG7AceuZZ/XrL4dfYpl9xtorssvFvGRBmwQg7IYAAQgABAYQAAgIIAQQaBnC9frUxTNfgOa88AyKm2QkZsV/t6hXJDAgGnN0CZ777z6rGWaVfMQOCAc+qSG5XkY2950MyIBgQYSEaEEAIICCAEEBAACGAwIAB/LN2TR1hdKojzH0nGBCRbiek5flw6NuvlwHBgCt3a1y9GoUBwYArd+yOxSuSGRAMCDAgBBAQQAggIIAQQEAAIYAxdH1ci/q37d8jZ31k+/MhGRBhJ6Rzx/K8Hdtn3M/++igGBAP+yT2u7o1JCCCAEEAg8Riw/gmj94gIo8BBTphlQIxswHuyU97vX/7rymGTrzgyIKwD1hsD5jhZYJaTJd5f8bmvmwHBgH864tlOSB+H2fk9Zy+fAcGA9oLDTgjAgGBAQACRbUx+F0AwICCAMAsOJ4zu+tpj7aZ83peKOKsyiQHBgJlOeXfKf536zFcrshkQ4xvQyQJznyxhDIjZDbjdRvw1R0Vy7+okBkRXLu//2v4e47/zKQtcaQaEdUCEvWBAACGAgABCAIElA/i8D8WZ3TVe/9o5e3zk7S3y7JkMiLAOOEFFcp6K7JZ7+sd/DgZEXgPmqcbQY2jWaiQGxMxjwEeomwm97hgQZsEAA0IAAQGEAAICCAGEAAIJA/hR56X+LRJW081xZxgQMeVOyCgdu1fdCc5yVxgQ9oKzdKt87Xuwec1qHAYEA87TsTxHx/aRKrIZEAyIsBANCCAEEIj2Z0RjH28RcXMZGBAMuLD7eJABMSi/7p1PR5pl5Fffgh/XduarzIAYfSdk7Hq0Pf77PPaLL2PBW9Ld3bxXmgFhLzhfPd7P9Yi/Lff2f39/S+fAMfoVMyDCOmBs6cBZGtTjlb/8n7cnI8Oe9YjZ+hUXY0AwYCqHlkrrgM9mx2WSDsulwetmQDBgDLgG+D0382AGhAACAggBBAQQYS84qu7x9up6+fbvru/btzPgz48I58W8dFUZEGEdMCK2rLiXE/v1lsjam7efw/a87vLiVWVAZBgDrtuvNnbsAt9+GAPWHgGu0K+ZATH+LHjkfrW1HHhLOQN+pK/CYUBYBxzfgTcrgAwIBlzKgd/vhYABwYArOpD/GBAMuKoD+Y8BIYCRugPvmd11t33tPH1+e/crZkCEesCXd4gfh84+KCdWZJc4p/Yx0lRh/vTsY+dDMiBmngU/hjwTZfs8+DZsv16TEBgD9jwfDscr0svA94YBkdeAhcXSzkWLhWjA+YCduT2pDgQDIlTDAAwIAQQEEMsE8GulWJ76t1io/jEGqEpkQGSdBa/RsXu8XeCY6owyBoR1wDZW6dNneAxn9TsfkgHBgFs6lq/RsX2Fcez7sxgQDIiwEA0IIAQQiLEqoo99Mv5Vrh9/vLtt9Xq1MSDWNuDxvcjiU8MD92pjQKxtwNLxbCW8dm2LWTAggBBAQAAhgIAAQgCBcDpWfLN7cI3v9477VVaPV0l9/ITcBAHMUERwVcjAgBWrYx7lwM5MafCZlDLJrlE5/Loff32+MSAYcKMjyvGqxL89uhzw189fe6xRYI2TMYpZMBhwtzm2zGRLpXdmv151c1XjvFqRfTEzBQNufJ+Vbq+iSEzliuwhF6LZM2zFAbbiGJYBgXQGPGIQ9hFAeEOsFUA3WQAjlj6rPaY9XSH72qVJCDIY8Ngp6fyXtSK5WIYBXjBgOfzeGn0iseX173HSnutThrDYsfMhL5ZVYB0wUfe1vSOruhXZI/WqOzZCNQYEA/aqK+z3XcskV6uYBYMBTQDAgBBAwCTEkGDCAI5yowTKr2CgngF/V2Mg0u1HzFKDyYDIa8ByfLWbPuOcHYVy2IY5HHox0DdzTxrAKu+QIjJnV6PsvcjFOiDY8PLzD0Re89bu5BkFmgXDr2CsZ18BNNYb34CWZGAMCAEEBBBmwTBG3npNBFB4GTCcvDDFFdn4pnkUAcRZdn41jAIYNfcP+tnx2K/sY6+7HHiaALJV19dw+Sn7ZnArlT8W64BYk4sZnbl62AmBnRAYjQogVptlC6AtNAbEeDsYJiFgQAYBA4IBMb+pz7L/P4M2wQUDrj0uMx5c14DFbWv0q+bx8U8GxJQ2F0B07VcsgNYTjQGRe7XhzFGgACIswyD1akPxKxjGgIAAQgABAcQ0s+BrWBSNjgvLn5/b8l5kKc9nQPgVjFi2/lEAIYCIs+ofHwIIPOG/XYw37r5FnfMAAAAASUVORK5CYII="}, "76": {"img": "data:image/png;base64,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", "map": "data:image/png;base64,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"}};
+const LAYERS = [
+ {id:1,name:"Skyline",mod:"starry_lhm_skyline",sig:"is_bldg",sw:"#55559f",cells:391,ff:17,area:"7,927",
+  what:"53 buildings, one per week of my GitHub contributions in 2021. A floor is a day, and how bright its windows are shows how busy that day was.",
+  code:[[1,"reg [5:0] week;  reg [3:0] wx;"],[1,"always @(posedge clk, negedge rst_n) begin"],[0,"  ..."],[1,"  else if (wx == 4'd11) begin"],[1,"    week <= week + 6'd1;  wx <= 4'd0;"],[1,"  end else wx <= wx + 4'd1;"],[0,"end"],[2,"wire [6:0] top = bldg_top(week);"],[3,"wire [9:0] ry  = 10'd479 - pix_y;"],[3,"wire is_bldg = in_week && low && (ry[6:0] <= top);"],[4,"wire [13:0] lv_bits = week_lv(week);"],[4,"wire [1:0]  day_lv  = (day == 3'd0) ? lv_bits[1:0] : ...;"],[5,"always @(posedge clk) begin"],[5,"  hit_r <= is_bldg;  rgb_r <= ...;"],[0,"end"]],
+  hw:[["ff","Column counters","10 flip-flops, 6 for week and 4 for wx. They tick along with pix_x and keep track of x / 12 and x % 12, which is how the chip gets away without a divider."],["rom","Height ROM","bldg_top is a case table of 53 constants. Synthesis turns it into plain gates."],["gate","Subtractor and comparator","479 − pix_y is how far the pixel sits above the bottom edge. The comparator asks whether that is at or below the roof."],["rom","Window ROM and day selector","week_lv returns 14 bits for the week, and a multiplexer picks out the 2 that belong to this day."],["ff","Output flip-flops","7 flip-flops hold the hit flag and the 6-bit colour until the mixer reads them."]]},
+ {id:2,name:"Club mascot",mod:"starry_lhm_mascot",sig:"is_mascot",sw:"#ffffff",cells:398,ff:24,area:"8,285",
+  what:"A 20 × 24 pixel logo drawn at double size. It pops up from behind the skyline, bobs for a while and sinks back, and all of that motion is read off the frame counter.",
+  code:[[1,"wire [12:0] v    = visit(frame[10:8]);"],[1,"wire [7:0]  lift = rising ? rise_tab(t[4:0]) : ...;"],[2,"wire [9:0]  sx   = pix_x - m_x;"],[2,"wire [9:0]  sy   = pix_y - m_y;"],[3,"wire [4:0]  mirror = 5'd19 - col;"],[5,"always @(posedge clk) begin"],[5,"  in_box <= (lift != 8'd0) && (sx < 10'd40) && (sy < 10'd48);"],[5,"  row_r  <= sy[5:1];"],[3,"  mcol   <= (col >= 5'd10) ? mirror[3:0] : col[3:0];"],[0,"end"],[4,"wire [19:0] bits = logo_row(row_r);"],[6,"wire [1:0]  px   = (mcol == 4'd0) ? bits[1:0] : ...;"],[6,"assign hit = in_box && (px != 2'd0);"]],
+  hw:[["rom","Visit table and rise curve","Two small ROMs. The frame counter looks up where the mascot appears, when it starts and how high it has risen, so there is no position register anywhere."],["gate","Two subtractors","pix_x − m_x and pix_y − m_y say where the pixel falls inside the 40 × 48 box."],["gate","Mirror","The logo is symmetric, so columns 10 to 19 are read as 19 − col and the ROM only has to store the left half."],["rom","Logo ROM","24 rows of 20 bits, built from gates."],["ff","Stage register","The code asks for 10 flip-flops: in_box, row_r and mcol. Synthesis built 24. It pulled the ROM in front of the register and keeps the ROM row it looked up instead of the row number."],["gate","Column selector","A 10-way multiplexer picks the pixel's 2 bits. A value of 0 means transparent."]],
+  note:"A synthesis tool is allowed to move a register through logic as long as the outputs behave the same. This is the only module where the flip-flop count differs from what the code says."},
+ {id:3,name:"Shooting star",mod:"starry_lhm_meteor",sig:"is_star",sw:"#ffffff",cells:133,ff:1,area:"2,584",
+  what:"A white 6 × 6 square. Over each 128-frame cycle it moves 5 pixels right and 1 pixel up per frame.",
+  code:[[1,"wire [9:0] star_x = {1'b0, frame, 2'b00}"],[2,"                  + {3'b000, frame};"],[3,"wire [9:0] star_y = 10'd240 - {3'b000, frame};"],[3,"wire [9:0] mdx = pix_x - star_x;"],[3,"wire [9:0] mdy = pix_y - star_y;"],[5,"always @(posedge clk)"],[4,"  hit <= (mdx < STAR_SIZE) && (mdy < STAR_SIZE);"]],
+  hw:[["wire","Shift by 2 bits","{frame, 2'b00} is 4 × frame. Shifting by a fixed amount is only wiring."],["gate","One adder","4 × frame plus frame makes 5 × frame, so the design has no multiplier."],["gate","Three subtractors","240 − frame gives star_y. The other two measure how far the pixel is from the corner of the square."],["gate","Two comparators","Each difference has to be under 6. A negative difference wraps round to a huge number, so a single comparison rules out both sides of the square."],["ff","1 flip-flop","Holds the hit flag for the mixer."]]},
+ {id:4,name:"Fireworks",mod:"starry_lhm_fireworks",sig:"is_fw",sw:"#55ff55",cells:610,ff:18,area:"12,585",
+  what:"Two launchers take turns. A rocket climbs, a ring of 8 sparks spreads out from where it stops, and near the end the sparks twinkle.",
+  code:[[1,"wire sel = !((age0 >= 6'd16) && (age0 < 6'd48));"],[2,"wire [19:0] pos = fw_pos(sel ? {1'b1, lnch1[2:0]}"],[1,"                             : {1'b0, lnch0[2:0]});"],[3,"wire [10:0] sx = {1'b0, pix_x} - {1'b0, cx};"],[3,"wire [10:0] ax = sx ^ {11{sx[10]}};"],[4,"always @(posedge clk) begin"],[4,"  dx <= ax[6:0];  dy <= ay[6:0];"],[4,"  close <= (ax[10:7] == 4'd0) && (ay[10:7] == 4'd0);"],[0,"end"],[5,"wire spark = (near2(dx, r)  && cy_hit)"],[5,"          || (cx_hit && near2(dy, r))"],[5,"          || (near2(dx, ra) && near2(dy, ra));"],[6,"wire twinkle = !late || (chk_bit ^ frame[0]);"]],
+  hw:[["gate","Launcher selector","The launchers run 32 frames apart and only one is ever bursting. Multiplexers pick that one, which lets both share a single burst unit."],["rom","Position, radius and colour ROMs","fw_pos holds 16 positions, fw_r 32 radius steps and fw_colour 8 colours."],["gate","Subtractor and XOR row","pix_x − cx can come out negative. XOR-ing it with the sign bit turns it into a distance without a second adder, at the cost of being 1 too small on one side."],["ff","Stage register","18 flip-flops hold dx, dy and 4 flags. They split the longest logic path into two shorter ones."],["gate","Spark comparators","near2 tests whether a distance is within 2 pixels of the radius. Because dx and dy carry no sign, three tests are enough for all 8 sparks."],["gate","Twinkle","A 2 × 2 checker bit XOR-ed with bit 0 of the frame number, so half the spark pixels are off in any given frame."]]},
+ {id:5,name:"Sparkle stars",mod:"starry_lhm_sparkles",sig:"is_rom_star",sw:"#aaaaff",cells:59,ff:3,area:"1,144",
+  what:"Five sparkle-shaped stars at fixed spots. Their arms pulse slowly, and the stars are not all in step.",
+  code:[[1,"wire [5:0] cell_x = pix_x[9:4];"],[1,"wire [2:0] col    = pix_x[3:1];"],[2,"wire hit0 = (cell_x == 6'd5) && (cell_y == 6'd3);"],[3,"wire [7:0] s_row    = shape_row(row);"],[3,"wire       on_shape = s_row[3'd7 - col];"],[4,"wire [1:0] step = frame[6:5] + phase;"],[5,"always @(posedge clk) begin"],[5,"  hit_r   <= is_rom_star;"],[5,"  level_r <= rom_level;"],[0,"end"]],
+  hw:[["wire","Divide by 16","pix_x[9:4] is the cell column and pix_x[3:1] is the column inside the 8 × 8 shape. Picking bits costs nothing."],["gate","Five position comparators","One for each star, comparing the cell against a fixed position."],["rom","Two shape ROMs","8 rows of 8 bits each, one for the sparkle and one for its bright core. A multiplexer pulls out the bit for this pixel."],["gate","Pulse","A 2-bit adder sums two frame bits and the star's phase."],["ff","3 flip-flops","The hit flag plus a 2-bit brightness level."]]},
+ {id:6,name:"Background stars",mod:"starry_lhm_starfield",sig:"is_bg_star",sw:"#ffffff",cells:30,ff:1,area:"1,067",
+  what:"Roughly 1 in 128 blocks of 2 × 2 pixels is a white star. A hash of the block's position decides which, so the pattern looks random but comes out the same every frame.",
+  code:[[1,"wire [17:0] h0 = {pix_y[9:1], pix_x[9:1]};"],[2,"wire [17:0] h1 = h0 ^ (h0 << 5);"],[2,"wire [17:0] h2 = h1 ^ (h1 >> 7);"],[2,"wire [17:0] h3 = h2 ^ (h2 << 3);"],[2,"wire [17:0] h4 = h3 ^ (h3 >> 7);"],[4,"always @(posedge clk)"],[3,"  hit <= (h4[6:0] == 7'b011_1111);"]],
+  hw:[["wire","Block position","Bit 0 of x and y is thrown away, which is what makes each star 2 × 2 pixels. Only wires."],["gate","XOR gates","Each line is a row of XOR gates, and the shifts are wiring. Synthesis keeps only the gates that feed the 7 bits used at the end."],["gate","Pattern match","Compares 7 bits with a constant. About 1 block in 128 matches."],["ff","1 flip-flop","Holds the hit flag for the mixer."]]},
+ {id:7,name:"Sky and colour mixer",mod:"starry_lhm_mixer",sig:"no hit",sw:"#000055",cells:46,ff:0,area:"707",
+  what:"When no layer claims a pixel, the mixer falls back to the sky: dark blue, or purple below y = 416. It is also where all the layers get merged.",
+  code:[[1,"horizon_d <= (pix_y >= 10'd416);   // in the top module"],[2,"wire [5:0] sky_rgb = horizon ? 6'b01_00_01"],[2,"                             : 6'b00_00_01;"],[3,"wire [5:0] rgb = is_bldg     ? bldg_rgb :"],[3,"                 is_mascot   ? mascot_rgb :"],[3,"                 is_star     ? 6'b11_11_11 :"],[3,"                 is_fw       ? fw_rgb :"],[3,"                 is_rom_star ? rom_rgb :"],[3,"                 is_bg_star  ? 6'b11_11_11 : sky_rgb;"],[4,"assign R = video_active ? rgb[5:4] : 2'b00;"]],
+  hw:[["ff","Horizon flag","A comparator (pix_y ≥ 416) feeding 1 flip-flop in the top module."],["wire","Sky colour","The two sky colours differ in a single bit, so this multiplexer collapses into one wire: the low red bit is the horizon flag."],["gate","Priority chain","Every ? : is a multiplexer. The first hit flag that is 1 wins."],["gate","Blanking","AND gates force the colour to 0 outside the visible area."]]}
+];
+const PARTS = {
+ "part-hv":{name:"Pixel position",mod:"hvsync_generator",cells:115,ff:22,area:"3,148",
+  what:"Two counters track the column and line of the current pixel, and the same module produces the sync pulses the monitor needs. The code here is the horizontal half.",
+  code:[[1,"always @(posedge clk or posedge reset) begin"],[5,"  if (reset) begin"],[5,"    hsync <= 1'b1;  hpos <= 0;"],[0,"  end else begin"],[4,"    hsync <= ~(hpos >= H_SYNC_START && hpos <= H_SYNC_END);"],[3,"    if (hmaxxed) hpos <= 0;"],[2,"    else         hpos <= hpos + 1;"],[0,"  end"],[0,"end"]],
+  hw:[["ff","hpos: 10 flip-flops","They hold the column, 0 to 799. The line counter, vpos, has 10 more."],["gate","Incrementer","hpos + 1 is a chain of half adders whose output loops back to the flip-flop inputs."],["gate","End-of-line comparator","At hpos = 799 a multiplexer feeds in 0 as the next value."],["gate","Sync comparator","Two comparisons against constants. The result lands in the hsync flip-flop."],["ff","Asynchronous reset","Writing \"or posedge reset\" gets you flip-flop cells with a reset pin, which take a known value even when no clock edge arrives."]]},
+ "part-fc":{name:"Frame counter",mod:"starry_lhm_frame_counter",cells:31,ff:11,area:"1,256",
+  what:"Everything that moves (the meteor, the mascot, the fireworks, the sparkles) takes its state from this one counter.",
+  code:[[1,"always @(posedge vsync, negedge rst_n) begin"],[1,"  if (~rst_n) frame <= 11'd0;"],[2,"  else        frame <= frame + 11'd1;"],[0,"end"]],
+  hw:[["ff","11 flip-flops, clock = vsync","Their clock pin is wired to vsync where you would expect clk, so they change 60 times a second."],["gate","Incrementer","frame + 1. It wraps to 0 after 2,048 frames, about 34 seconds."]]},
+ "part-out":{name:"Pipeline and output register",mod:"tt_um_vga_starry_night_lhm",cells:25,ff:12,area:"814",
+  what:"Each layer takes 1 clock to do its logic and the output register takes 1 more. The sync signals are held back by the same 2 clocks, so the picture does not move.",
+  code:[[0,"always @(posedge clk) begin"],[1,"  hsync_d  <= hsync;"],[1,"  vsync_d  <= vsync;"],[1,"  active_d <= video_active;"],[2,"  uo_reg   <= {hsync_d, B[0], G[0], R[0],"],[2,"               vsync_d, B[1], G[1], R[1]};"],[0,"end"],[3,"assign uo_out = uo_reg;"]],
+  hw:[["ff","Delay flip-flops","They hold hsync, vsync and the visible-area flag back by 1 clock to match the layers."],["ff","Output register: 8 flip-flops","Holds the final colour and the sync bits. Nothing sits between these flip-flops and the pins."],["wire","Pin order","The { } concatenation only arranges the bits in TinyVGA Pmod pin order."]]}
+};
+const KIND = {ff:"Flip-flops",gate:"Gates",rom:"ROM (gates)",wire:"Wires only"};
+
+function el(tag, cls, text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function render(box, d, sigText){
+  box.textContent="";
+  const h=el("header");h.append(el("h3",null,d.name),el("code",null,d.mod));box.append(h);
+  box.append(el("p",null,d.what));
+  const nums=el("div","nums");
+  if(sigText)nums.append(el("span",null,sigText));
+  nums.append(el("span",null,d.cells+" cells"),el("span",null,d.ff+" flip-flops"),el("span",null,d.area+" µm²"));
+  box.append(nums);
+  const pair=el("div","pair"),left=el("div"),right=el("div");
+  left.append(el("p","colh","Verilog"));right.append(el("p","colh","What synthesis built"));
+  const code=el("div","code");
+  for(const [b,t] of d.code){
+    const ln=el("div","ln");if(b)ln.dataset.b=b;
+    ln.append(el("i",null,b?String(b):""));
+    const s=el("span"),k=t.indexOf("//");
+    if(k>=0){s.append(document.createTextNode(t.slice(0,k)),el("span","cm",t.slice(k)));}else s.textContent=t;
+    ln.append(s);code.append(ln);
+  }
+  left.append(code);
+  const hw=el("div","hw");
+  d.hw.forEach(([k,t,n],i)=>{
+    if(i)hw.append(el("div","arrow"));
+    const blk=el("div","blk "+k);blk.dataset.b=i+1;blk.tabIndex=0;
+    const body=el("div");body.append(el("span","tag "+k,KIND[k]),el("b",null,t),el("p",null,n));
+    blk.append(el("span","n",String(i+1)),body);hw.append(blk);
+  });
+  right.append(hw);pair.append(left,right);box.append(pair);
+  if(d.note)box.append(el("p","note",d.note));
+  const mark=(b,on)=>box.querySelectorAll('[data-b="'+b+'"]').forEach(x=>x.classList.toggle("on",on));
+  box.querySelectorAll("[data-b]").forEach(x=>{
+    x.addEventListener("pointerenter",()=>mark(x.dataset.b,true));
+    x.addEventListener("pointerleave",()=>mark(x.dataset.b,false));
+    x.addEventListener("focus",()=>mark(x.dataset.b,true));
+    x.addEventListener("blur",()=>mark(x.dataset.b,false));
+  });
+}
+for(const id in PARTS)render(document.getElementById(id),PARTS[id]);
+
+const cv=document.getElementById("cv"),ctx=cv.getContext("2d",{willReadFrequently:true});
+const read=document.getElementById("read"),chips=document.getElementById("chips"),det=document.getElementById("det"),dim=document.getElementById("dim");
+let sel=1,frame="76",pix=null,map=null,counts=[];
+LAYERS.forEach(l=>{
+  const b=el("button","chip");b.type="button";b.dataset.id=l.id;
+  const sw=el("i");sw.style.background=l.sw;
+  b.append(sw,el("b",null,l.name),el("span",null,""));
+  b.addEventListener("click",()=>pick(l.id));chips.append(b);
+});
+function pick(id){
+  sel=id;const l=LAYERS[id-1];
+  chips.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",c.dataset.id==id));
+  render(det,l,l.id==7?"no hit flag is 1":l.sig+" = 1");
+  paint();
+}
+function paint(){
+  if(!pix)return;
+  const out=new ImageData(new Uint8ClampedArray(pix.data),640,480),d=out.data;
+  if(dim.checked){for(let i=0;i<map.length;i++){if(map[i]!==sel){const j=i*4;d[j]=d[j]*.42+8;d[j+1]=d[j+1]*.42+9;d[j+2]=d[j+2]*.42+12;}}}
+  ctx.putImageData(out,0,0);
+}
+function load(f){
+  frame=f;
+  document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f==f));
+  const a=new Image(),m=new Image();let n=0;
+  const done=()=>{
+    if(++n<2)return;
+    const t=document.createElement("canvas");t.width=640;t.height=480;const c=t.getContext("2d");
+    c.drawImage(a,0,0);pix=c.getImageData(0,0,640,480);
+    c.drawImage(m,0,0);const md=c.getImageData(0,0,640,480).data;
+    map=new Uint8Array(640*480);counts=[0,0,0,0,0,0,0,0];
+    for(let i=0;i<map.length;i++){const v=Math.min(7,Math.max(1,Math.round(md[i*4]/32)));map[i]=v;counts[v]++;}
+    chips.querySelectorAll(".chip").forEach(ch=>{ch.querySelector("span").textContent=counts[ch.dataset.id].toLocaleString("en-US")+" px";});
+    paint();
+  };
+  a.onload=done;m.onload=done;a.src=FRAMES[f].img;m.src=FRAMES[f].map;
+}
+function at(e){const r=cv.getBoundingClientRect();
+  const x=Math.min(639,Math.max(0,Math.floor((e.clientX-r.left)/r.width*640))),y=Math.min(479,Math.max(0,Math.floor((e.clientY-r.top)/r.height*480)));
+  return [x,y,map?map[y*640+x]:0];}
+cv.addEventListener("pointermove",e=>{const [x,y,v]=at(e);if(v)read.textContent="pix_x = "+x+", pix_y = "+y+", frame "+frame+": drawn by "+LAYERS[v-1].name;});
+cv.addEventListener("pointerleave",()=>{read.textContent="Showing "+LAYERS[sel-1].name+". Click a pixel to pick another layer.";});
+cv.addEventListener("click",e=>{const [x,y,v]=at(e);if(v){pick(v);read.textContent="pix_x = "+x+", pix_y = "+y+", frame "+frame+": drawn by "+LAYERS[v-1].name;}});
+document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",()=>load(b.dataset.f)));
+dim.addEventListener("change",paint);
+pick(1);load("76");
+</script>
+</body>
+</html>
