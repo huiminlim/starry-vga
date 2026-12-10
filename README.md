@@ -1,10 +1,8 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-![Starry VGA preview](docs/starry.gif)
-
 # Tiny Tapeout Verilog Project Template
 
-<img width="791" height="602" alt="image" src="https://github.com/user-attachments/assets/bdf4c2b1-ea14-414f-bc0c-dc8c119b1b84" />
+![Starry VGA preview](docs/starry.gif)
 
 - [Read the documentation for project](docs/info.md)
 
