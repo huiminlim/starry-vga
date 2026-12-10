@@ -56,5 +56,11 @@ jobs:
             echo "The reference frames have not changed."
           else
             git commit -m "Update reference frames"
-            git push
+            # Another workflow may have pushed to the branch in the meantime:
+            # rebase onto the latest commit and retry.
+            for attempt in 1 2 3 4 5; do
+              git pull --rebase origin "$GITHUB_REF_NAME" && git push && break
+              echo "Push failed (attempt $attempt). Retrying..."
+              sleep $((attempt * 5))
+            done
           fi
