@@ -53,63 +53,126 @@ module tt_um_vga_starry_night_lhm(
     .vpos(pix_y)
   );
 
-  // ---------- Frame counter: +1 at each frame (about 60 per second) ----------
-  reg [9:0] frame;
-  always @(posedge vsync, negedge rst_n) begin
-    if (~rst_n) frame <= 10'd0;
-    else        frame <= frame + 10'd1;
-  end
+  // ---------- Building blocks ----------
+  // Each feature is a separate module. The top module only connects them,
+  // so the diagrams workflow can draw it as a block diagram.
 
-  // ---------- Shooting star (meteor) ----------
+  wire [10:0] frame;
+  starry_lhm_frame_counter frame_counter (
+    .vsync(vsync), .rst_n(rst_n), .frame(frame)
+  );
+
+  wire is_star;
+  starry_lhm_meteor meteor (
+    .frame(frame[6:0]), .pix_x(pix_x), .pix_y(pix_y), .hit(is_star)
+  );
+
+  wire is_bg_star;
+  starry_lhm_starfield starfield (
+    .pix_x(pix_x), .pix_y(pix_y), .hit(is_bg_star)
+  );
+
+  wire       is_rom_star;
+  wire [5:0] rom_rgb;
+  starry_lhm_sparkles sparkles (
+    .pix_x(pix_x), .pix_y(pix_y), .frame(frame[9:0]), .hit(is_rom_star), .rgb(rom_rgb)
+  );
+
+  wire       is_fw;
+  wire [5:0] fw_rgb;
+  starry_lhm_fireworks fireworks (
+    .pix_x(pix_x), .pix_y(pix_y), .frame(frame[9:0]), .hit(is_fw), .rgb(fw_rgb)
+  );
+
+  wire       is_mascot;
+  wire [5:0] mascot_rgb;
+  starry_lhm_mascot mascot (
+    .frame(frame),
+    .pix_x(pix_x), .pix_y(pix_y), .hit(is_mascot), .rgb(mascot_rgb)
+  );
+
+  wire       is_bldg;
+  wire [5:0] bldg_rgb;
+  starry_lhm_skyline skyline (
+    .clk(clk), .rst_n(rst_n), .pix_x(pix_x), .pix_y(pix_y), .hit(is_bldg), .rgb(bldg_rgb)
+  );
+
+  starry_lhm_mixer mixer (
+    .video_active(video_active), .pix_y(pix_y),
+    .is_bldg(is_bldg),         .bldg_rgb(bldg_rgb),
+    .is_mascot(is_mascot),     .mascot_rgb(mascot_rgb),
+    .is_star(is_star),
+    .is_fw(is_fw),             .fw_rgb(fw_rgb),
+    .is_rom_star(is_rom_star), .rom_rgb(rom_rgb),
+    .is_bg_star(is_bg_star),
+    .R(R), .G(G), .B(B)
+  );
+
+endmodule
+
+
+// ---------- Frame counter: +1 at each frame (about 60 per second) ----------
+// Most animations use this counter, so they need no registers of their own.
+module starry_lhm_frame_counter(
+  input  wire        vsync,
+  input  wire        rst_n,
+  output reg  [10:0] frame
+);
+  always @(posedge vsync, negedge rst_n) begin
+    if (~rst_n) frame <= 11'd0;
+    else        frame <= frame + 11'd1;
+  end
+endmodule
+
+
+// ---------- Shooting star (meteor) ----------
+// The position comes from the frame counter, so the meteor needs no registers.
+// In each 128-frame cycle (about 2 s), the meteor moves from x = 0, y = 240
+// 5 pixels right and 1 pixel up per frame.
+module starry_lhm_meteor(
+  input  wire [6:0] frame,
+  input  wire [9:0] pix_x,
+  input  wire [9:0] pix_y,
+  output wire       hit
+);
   localparam [9:0] STAR_SIZE = 10'd6;      // 6 x 6 pixels
-  localparam [9:0] START_X   = 10'd0;
-  localparam [9:0] START_Y   = 10'd240;
 
-  reg [9:0] star_x;                        // left edge of the meteor
-  reg [9:0] star_y;                        // top edge of the meteor
+  wire [9:0] star_x = {1'b0, frame, 2'b00} + {3'b000, frame};   // 5 x frame
+  wire [9:0] star_y = 10'd240 - {3'b000, frame};
 
-  always @(posedge vsync, negedge rst_n) begin
-    if (~rst_n) begin
-      star_x <= START_X;
-      star_y <= START_Y;
-    end else if (star_x > 10'd639 || star_y > 10'd479) begin
-      // Off the screen: start again. When star_y goes below 0,
-      // it wraps to a large number, so this check also catches the top edge.
-      star_x <= START_X;
-      star_y <= START_Y;
-    end else begin
-      star_x <= star_x + 10'd6;
-      star_y <= star_y - 10'd1;
-    end
-  end
+  // One subtraction per axis: the difference is less than the size only
+  // when the pixel is inside the square (a negative result wraps to a large number).
+  wire [9:0] mdx = pix_x - star_x;
+  wire [9:0] mdy = pix_y - star_y;
+  assign hit = (mdx < STAR_SIZE) && (mdy < STAR_SIZE);
+endmodule
 
-  wire is_star = (pix_x >= star_x) && (pix_x < star_x + STAR_SIZE) &&
-                 (pix_y >= star_y) && (pix_y < star_y + STAR_SIZE);
 
-  // ---------- Background stars: 2 x 2 pixel blocks ----------
-  // A 20-bit LFSR advances on every 2nd pixel. Each odd line replays the
-  // line above it. The LFSR restarts with the same seed at each frame,
-  // so the stars stay in the same places.
-  reg  [19:0] sky_lfsr;
-  reg  [19:0] line_start;                  // LFSR value at the start of an even line
-  wire [19:0] lfsr_next = {sky_lfsr[18:0], sky_lfsr[19] ^ sky_lfsr[16]};
+// ---------- Background stars: 2 x 2 pixel blocks ----------
+// A hash of the block position decides if a block is a star. The hash uses
+// only XOR gates and needs no registers. About 1 block in 128 is a star.
+module starry_lhm_starfield(
+  input  wire [9:0] pix_x,
+  input  wire [9:0] pix_y,
+  output wire       hit
+);
+  wire [17:0] h0 = {pix_y[9:1], pix_x[9:1]};   // 2 x 2 block position
+  wire [17:0] h1 = h0 ^ (h0 << 5);
+  wire [17:0] h2 = h1 ^ (h1 >> 7);
+  wire [17:0] h3 = h2 ^ (h2 << 3);
+  wire [17:0] h4 = h3 ^ (h3 >> 7);
+  assign hit = (h4[6:0] == 7'b011_1111);
+endmodule
 
-  always @(posedge clk) begin
-    if (~rst_n || (pix_x == 0 && pix_y == 0)) begin
-      sky_lfsr   <= 20'hACE1F;             // seed: any value except 0
-      line_start <= 20'hACE1F;
-    end else if (pix_x == 0) begin
-      if (pix_y[0]) sky_lfsr   <= line_start;   // odd line: replay the even line
-      else          line_start <= sky_lfsr;     // even line: remember its start
-    end else if (pix_x[0]) begin
-      sky_lfsr <= lfsr_next;                    // advance every 2nd pixel
-    end
-  end
 
-  // Bits 5:0 all 1 and bit 6 = 0: about 1 block in 128.
-  wire is_bg_star = (sky_lfsr[6:0] == 7'b011_1111);
-
-  // ---------- Sparkle stars from a small ROM ----------
+// ---------- Sparkle stars from a small ROM ----------
+module starry_lhm_sparkles(
+  input  wire [9:0] pix_x,
+  input  wire [9:0] pix_y,
+  input  wire [9:0] frame,
+  output wire       hit,
+  output wire [5:0] rgb
+);
   // ROM 1: 8x8 sparkle shape. 1 = star pixel. The left bit is column 0.
   function [7:0] shape_row(input [2:0] r);
     case (r)
@@ -164,26 +227,20 @@ module tt_um_vga_starry_night_lhm(
   wire [1:0] rom_level   = on_core ? 2'd3 : arm_level;
   wire       is_rom_star = in_star_cell && on_shape;
 
-  // ---------- Fireworks: two launchers, 32 frames apart ----------
-  wire       is_fw;
-  wire [5:0] fw_rgb;
+  assign hit = is_rom_star;
+  assign rgb = {rom_level, rom_level, 2'b11};
+endmodule
 
-  starry_lhm_fireworks fireworks (
-    .pix_x(pix_x), .pix_y(pix_y), .frame(frame),
-    .hit(is_fw), .rgb(fw_rgb)
-  );
 
-  // ---------- Club mascot ----------
-  wire       is_mascot;
-  wire [5:0] mascot_rgb;
-
-  starry_lhm_mascot mascot (
-    .vsync(vsync), .rst_n(rst_n), .frame(frame),
-    .pix_x(pix_x), .pix_y(pix_y),
-    .hit(is_mascot), .rgb(mascot_rgb)
-  );
-
-  // ---------- Skyline: GitHub contributions in 2021 ----------
+// ---------- Skyline: GitHub contributions in 2021 ----------
+module starry_lhm_skyline(
+  input  wire       clk,
+  input  wire       rst_n,
+  input  wire [9:0] pix_x,
+  input  wire [9:0] pix_y,
+  output wire       hit,
+  output wire [5:0] rgb
+);
   // One building for each week (53 weeks). Each building is 11 pixels wide
   // with a 1-pixel gap, so the skyline is 636 pixels wide (x = 2 to 637).
   // The building height comes from the total contributions in that week.
@@ -348,27 +405,48 @@ module tt_um_vga_starry_night_lhm(
   wire [5:0] bldg_rgb = is_win  ? win_rgb :
                         is_roof ? 6'b10_10_11 : 6'b01_01_10;
 
-  // ---------- Sky: solid colour bands, no dithering ----------
+  assign hit = is_bldg;
+  assign rgb = bldg_rgb;
+endmodule
+
+
+// ---------- Colour mixer ----------
+// Selects the colour of the current pixel by priority:
+// blanking -> skyline -> mascot -> meteor -> fireworks -> sparkle -> star -> sky
+module starry_lhm_mixer(
+  input  wire       video_active,
+  input  wire [9:0] pix_y,
+  input  wire       is_bldg,
+  input  wire [5:0] bldg_rgb,
+  input  wire       is_mascot,
+  input  wire [5:0] mascot_rgb,
+  input  wire       is_star,
+  input  wire       is_fw,
+  input  wire [5:0] fw_rgb,
+  input  wire       is_rom_star,
+  input  wire [5:0] rom_rgb,
+  input  wire       is_bg_star,
+  output wire [1:0] R,
+  output wire [1:0] G,
+  output wire [1:0] B
+);
+  // Sky: solid colour bands, no dithering
   //   y   0..415 : dark blue      (0,0,1)
   //   y 416..479 : horizon glow   (1,0,1)
   wire       horizon = (pix_y >= 10'd416);
   wire [5:0] sky_rgb = horizon ? 6'b01_00_01 : 6'b00_00_01;
 
-  // ---------- Colour priority ----------
-  // blanking -> skyline -> mascot -> meteor -> fireworks -> sparkle -> star -> sky
   wire [5:0] rgb = is_bldg     ? bldg_rgb :
                    is_mascot   ? mascot_rgb :
                    is_star     ? 6'b11_11_11 :
                    is_fw       ? fw_rgb :
-                   is_rom_star ? {rom_level, rom_level, 2'b11} :
+                   is_rom_star ? rom_rgb :
                    is_bg_star  ? 6'b11_11_11 : sky_rgb;
 
   assign R = video_active ? rgb[5:4] : 2'b00;
   assign G = video_active ? rgb[3:2] : 2'b00;
   assign B = video_active ? rgb[1:0] : 2'b00;
-
 endmodule
-
 
 // ---------- Fireworks ----------
 // Two launchers, 32 frames apart. Each launcher repeats a 64-frame cycle:
@@ -446,44 +524,6 @@ module starry_lhm_fireworks(
     endcase
   endfunction
 
-  // ROM: gravity droop of the burst centre
-  function [3:0] fw_drop(input [4:0] t);
-    case (t)
-      5'd0: fw_drop = 4'd0;
-      5'd1: fw_drop = 4'd0;
-      5'd2: fw_drop = 4'd0;
-      5'd3: fw_drop = 4'd0;
-      5'd4: fw_drop = 4'd0;
-      5'd5: fw_drop = 4'd0;
-      5'd6: fw_drop = 4'd1;
-      5'd7: fw_drop = 4'd1;
-      5'd8: fw_drop = 4'd1;
-      5'd9: fw_drop = 4'd1;
-      5'd10: fw_drop = 4'd1;
-      5'd11: fw_drop = 4'd2;
-      5'd12: fw_drop = 4'd2;
-      5'd13: fw_drop = 4'd2;
-      5'd14: fw_drop = 4'd3;
-      5'd15: fw_drop = 4'd3;
-      5'd16: fw_drop = 4'd4;
-      5'd17: fw_drop = 4'd4;
-      5'd18: fw_drop = 4'd5;
-      5'd19: fw_drop = 4'd5;
-      5'd20: fw_drop = 4'd6;
-      5'd21: fw_drop = 4'd6;
-      5'd22: fw_drop = 4'd7;
-      5'd23: fw_drop = 4'd8;
-      5'd24: fw_drop = 4'd8;
-      5'd25: fw_drop = 4'd9;
-      5'd26: fw_drop = 4'd10;
-      5'd27: fw_drop = 4'd11;
-      5'd28: fw_drop = 4'd11;
-      5'd29: fw_drop = 4'd12;
-      5'd30: fw_drop = 4'd13;
-      5'd31: fw_drop = 4'd14;
-      default: fw_drop = 4'd0;
-    endcase
-  endfunction
 
   // Colour palette: bright colours that stand out on the dark blue sky.
   // Red, gold, green, cyan, magenta, white, pink, orange
@@ -500,12 +540,6 @@ module starry_lhm_fireworks(
     endcase
   endfunction
 
-  // Add 1 to each 2-bit channel, stopping at 3 (a lighter, hotter colour)
-  function [5:0] lighten(input [5:0] c);
-    lighten = { (c[5:4] == 2'd3) ? 2'd3 : c[5:4] + 2'd1,
-                (c[3:2] == 2'd3) ? 2'd3 : c[3:2] + 2'd1,
-                (c[1:0] == 2'd3) ? 2'd3 : c[1:0] + 2'd1 };
-  endfunction
 
   // ----- Launcher state -----
   wire [9:0]  f1     = frame + 10'd32;     // launcher 1 runs 32 frames later
@@ -514,32 +548,25 @@ module starry_lhm_fireworks(
   wire [3:0]  lnch0  = frame[9:6];
   wire [3:0]  lnch1  = f1[9:6];
 
-  // ----- Rockets: one for each launcher -----
-  // A rocket rises 8 pixels per frame and arrives at the burst centre at age 15.
-  function rocket_px(input [9:0] px, input [9:0] py, input [5:0] age,
-                     input [9:0] cx, input [9:0] cy, input trail);
-    reg [9:0] ry;
-    begin
-      ry = cy + {3'd0, (4'd15 - age[3:0]), 3'd0} + 10'd8;
-      rocket_px = (age < 6'd16) && (px >= cx) && (px <= cx + 10'd1) &&
-                  (trail ? ((py >= ry + 10'd4) && (py < ry + 10'd14) && py[1])
-                         : ((py >= ry) && (py < ry + 10'd4)));
-    end
-  endfunction
-
-  wire [19:0] pos0 = fw_pos({1'b0, lnch0[2:0]});
-  wire [19:0] pos1 = fw_pos({1'b1, lnch1[2:0]});
-
-  wire rocket = rocket_px(pix_x, pix_y, age0, pos0[19:10], pos0[9:0], 1'b0) ||
-                rocket_px(pix_x, pix_y, age1, pos1[19:10], pos1[9:0], 1'b0);
-  wire trail  = rocket_px(pix_x, pix_y, age0, pos0[19:10], pos0[9:0], 1'b1) ||
-                rocket_px(pix_x, pix_y, age1, pos1[19:10], pos1[9:0], 1'b1);
-
-  // ----- Shared burst unit -----
+  // ----- Shared rocket unit and shared burst unit -----
   // Launcher 0 bursts at ages 16..47. At all other times, launcher 1 bursts.
+  // At any time, at most one launcher has a rising rocket, and it is always
+  // the launcher that does not burst. So one rocket unit and one burst unit
+  // are sufficient.
   wire        sel   = !((age0 >= 6'd16) && (age0 < 6'd48));
   wire [5:0]  age   = sel ? age1 : age0;
-  wire [19:0] pos   = sel ? pos1 : pos0;
+  wire [19:0] pos   = fw_pos(sel ? {1'b1, lnch1[2:0]} : {1'b0, lnch0[2:0]});
+
+  // Rocket of the other launcher: rises 8 pixels per frame and arrives at
+  // its burst centre at age 15. A short trail flickers below the head.
+  wire [5:0]  rage  = sel ? age0 : age1;
+  wire [19:0] rpos  = fw_pos(sel ? {1'b0, lnch0[2:0]} : {1'b1, lnch1[2:0]});
+  wire [9:0]  ry    = rpos[9:0] + {3'd0, (4'd15 - rage[3:0]), 3'd0} + 10'd8;
+  wire [9:0]  dyr   = pix_y - ry;          // rows below the rocket head
+  wire [9:0]  dxr   = pix_x - rpos[19:10];
+  wire        r_on  = (rage < 6'd16) && (dxr < 10'd2);
+  wire        rocket = r_on && (dyr < 10'd4);
+  wire        trail  = r_on && (dyr >= 10'd4) && (dyr < 10'd14) && pix_y[1];
   wire [2:0]  cidx  = sel ? (lnch1[2:0] + 3'd4) : lnch0[2:0];
   wire [9:0]  cx    = pos[19:10];
   wire [9:0]  cy    = pos[9:0];
@@ -547,53 +574,32 @@ module starry_lhm_fireworks(
 
   wire [4:0]  t     = age[4:0] - 5'd16;    // 0..31 during the burst
   wire [5:0]  r     = fw_r(t);
-  wire [9:0]  by    = cy + {6'd0, fw_drop(t)};
+  wire [9:0]  by    = cy;                  // burst centre
 
-  // Distance from the burst centre. A burst is never larger than 62 pixels,
-  // so 7 bits are sufficient when the pixel is near the centre.
-  wire [9:0]  dx10  = (pix_x >= cx) ? pix_x - cx : cx - pix_x;
-  wire [9:0]  dy10  = (pix_y >= by) ? pix_y - by : by - pix_y;
-  wire        close = (dx10 < 10'd72) && (dy10 < 10'd72);
-  wire [6:0]  dx    = dx10[6:0];
-  wire [6:0]  dy    = dy10[6:0];
+  // Distance from the burst centre: one subtraction and a sign change.
+  wire [10:0] sx    = {1'b0, pix_x} - {1'b0, cx};
+  wire [10:0] sy    = {1'b0, pix_y} - {1'b0, by};
+  wire [10:0] ax    = sx[10] ? -sx : sx;
+  wire [10:0] ay    = sy[10] ? -sy : sy;
+  wire        close = (ax[10:7] == 4'd0) && (ay[10:7] == 4'd0);   // both < 128
+  wire [6:0]  dx    = ax[6:0];
+  wire [6:0]  dy    = ay[6:0];
 
-  // Distance |a - b| for 7-bit a and 6-bit b, saturated at 7
-  function [2:0] absd(input [6:0] a, input [5:0] b);
+  // 1 when a is within 2 of b
+  function near2(input [6:0] a, input [5:0] b);
     reg [7:0] d;
     begin
-      d = {1'b0, a} - {2'b00, b};
-      if (d[7]) d = -d;                    // absolute value
-      absd = (d > 8'd7) ? 3'd7 : d[2:0];
+      d = {1'b0, a} - {2'b00, b} + 8'd2;   // 0..4 when |a - b| <= 2
+      near2 = (d <= 8'd4);
     end
   endfunction
 
-  // 1 when (ax, ay) is inside a diamond of radius 2 around (px, py).
-  // Each spark is 13 pixels: larger and easier to see than a single pixel.
-  function spark(input [6:0] ax, input [6:0] ay, input [5:0] px, input [5:0] py);
-    reg [3:0] s;
-    begin
-      s = {1'b0, absd(ax, px)} + {1'b0, absd(ay, py)};
-      spark = (s <= 4'd2);
-    end
-  endfunction
-
-  // Spark directions in one quadrant: 0, 30, 45, 60 and 90 degrees.
-  // cos 45 ~ r - r/4 - r/32, cos 30 ~ r - r/8, sin 30 = r/2.
-  function ring(input [6:0] ax, input [6:0] ay, input [5:0] rr);
-    reg [5:0] a, c, h;
-    begin
-      a = rr - (rr >> 2) - (rr >> 5);
-      c = rr - (rr >> 3);
-      h = rr >> 1;
-      ring = spark(ax, ay, rr, 6'd0) || spark(ax, ay, 6'd0, rr) ||
-             spark(ax, ay, a, a)     ||
-             spark(ax, ay, c, h)     || spark(ax, ay, h, c);
-    end
-  endfunction
-
-  wire [5:0] r_in  = r - (r >> 2);
-  wire       outer = close && (r > 6'd3) && ring(dx, dy, r);
-  wire       inner = close && (r > 6'd12) && ring(dx, dy, r_in);
+  // 8 sparks: directions 0, 45 and 90 degrees in each quadrant.
+  // cos 45 ~ r - r/4 - r/32. Each spark is a 5 x 5 square.
+  wire [5:0] ra = r - (r >> 2) - (r >> 5);
+  wire       spark = (near2(dx, r)  && near2(dy, 6'd0)) || (near2(dx, 6'd0) && near2(dy, r))  ||
+                     (near2(dx, ra) && near2(dy, ra));
+  wire       ring  = close && (r > 6'd5) && spark;
 
   // White flash at the centre for the first 4 frames of the burst
   wire       flash = close && (t < 5'd4) && (dx < 7'd5 - {5'd0, t[1:0]}) &&
@@ -603,11 +609,10 @@ module starry_lhm_fireworks(
   wire       late    = (t >= 5'd20);
   wire       twinkle = !late || (pix_x[1] ^ pix_y[1] ^ frame[0]);
 
-  assign hit = rocket || trail || flash || ((outer || inner) && twinkle);
+  assign hit = rocket || trail || flash || (ring && twinkle);
   assign rgb = rocket ? 6'b11_11_10 :
                trail  ? 6'b11_10_00 :
-               flash  ? 6'b11_11_11 :
-               outer  ? base : lighten(base);
+               flash  ? 6'b11_11_11 : base;
 
 endmodule
 
@@ -616,9 +621,7 @@ endmodule
 // overshoots a little, bobs up and down, makes its visor glint, and then
 // sinks back down. One appearance in each 256-frame cycle (about 4.3 s).
 module starry_lhm_mascot(
-  input  wire       vsync,
-  input  wire       rst_n,
-  input  wire [9:0] frame,
+  input  wire [10:0] frame,
   input  wire [9:0] pix_x,
   input  wire [9:0] pix_y,
   output wire       hit,
@@ -696,62 +699,26 @@ module starry_lhm_mascot(
     endcase
   endfunction
 
-  // Sink: ease-in from 160 pixels back to 0
-  function [7:0] sink_tab(input [4:0] t);
-    case (t)
-      5'd0: sink_tab = 8'd160;
-      5'd1: sink_tab = 8'd160;
-      5'd2: sink_tab = 8'd159;
-      5'd3: sink_tab = 8'd159;
-      5'd4: sink_tab = 8'd157;
-      5'd5: sink_tab = 8'd156;
-      5'd6: sink_tab = 8'd154;
-      5'd7: sink_tab = 8'd152;
-      5'd8: sink_tab = 8'd149;
-      5'd9: sink_tab = 8'd147;
-      5'd10: sink_tab = 8'd143;
-      5'd11: sink_tab = 8'd140;
-      5'd12: sink_tab = 8'd136;
-      5'd13: sink_tab = 8'd132;
-      5'd14: sink_tab = 8'd127;
-      5'd15: sink_tab = 8'd123;
-      5'd16: sink_tab = 8'd117;
-      5'd17: sink_tab = 8'd112;
-      5'd18: sink_tab = 8'd106;
-      5'd19: sink_tab = 8'd100;
-      5'd20: sink_tab = 8'd93;
-      5'd21: sink_tab = 8'd87;
-      5'd22: sink_tab = 8'd79;
-      5'd23: sink_tab = 8'd72;
-      5'd24: sink_tab = 8'd64;
-      5'd25: sink_tab = 8'd56;
-      5'd26: sink_tab = 8'd47;
-      5'd27: sink_tab = 8'd39;
-      5'd28: sink_tab = 8'd29;
-      5'd29: sink_tab = 8'd20;
-      5'd30: sink_tab = 8'd10;
-      5'd31: sink_tab = 8'd0;
-      default: sink_tab = 8'd0;
+
+  // Place and start time of each appearance: 8 entries, one for each
+  // 256-frame cycle. The values look random, and they need no registers.
+  // {x (10 bits), start in steps of 16 frames (3 bits)}
+  function [12:0] visit(input [2:0] n);
+    case (n)
+      3'd0: visit = {10'd300, 3'd1};
+      3'd1: visit = {10'd90,  3'd4};
+      3'd2: visit = {10'd470, 3'd2};
+      3'd3: visit = {10'd180, 3'd6};
+      3'd4: visit = {10'd540, 3'd0};
+      3'd5: visit = {10'd60,  3'd3};
+      3'd6: visit = {10'd390, 3'd5};
+      default: visit = {10'd250, 3'd2};
     endcase
   endfunction
 
-  // Random numbers: 16-bit LFSR, one step per frame
-  reg [15:0] lfsr;
-  reg [9:0]  m_x;      // left edge of the mascot for this cycle
-  reg [2:0]  m_start;  // start time in this cycle, in steps of 16 frames
-  always @(posedge vsync, negedge rst_n) begin
-    if (~rst_n) begin
-      lfsr    <= 16'hBEEF;
-      m_x     <= 10'd300;
-      m_start <= 3'd0;
-    end else begin
-      lfsr <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
-      if (frame[7:0] == 8'd255) begin      // choose the next appearance
-        m_x     <= 10'd40 + {1'b0, lfsr[8:0]};   // x = 40..551
-        m_start <= lfsr[11:9];                    // start = 0..112 frames
-      end
-    end
-  end
+  wire [12:0] v       = visit(frame[10:8]);
+  wire [9:0]  m_x     = v[12:3];           // left edge of the mascot
+  wire [2:0]  m_start = v[2:0];
 
   // Timeline: rise 32 frames, hold 80 frames, sink 32 frames
   wire [7:0] t       = frame[7:0] - {1'b0, m_start, 4'd0};
@@ -765,7 +732,7 @@ module starry_lhm_mascot(
   wire [7:0] t_sink  = t - 8'd112;
   wire [7:0] lift    = rising  ? rise_tab(t[4:0]) :
                        holding ? 8'd160 + {6'd0, bob_wave[3:2]} :
-                       sinking ? sink_tab(t_sink[4:0]) : 8'd0;
+                       sinking ? rise_tab(5'd31 - t_sink[4:0]) : 8'd0;  // rise, played backwards
 
   // Each logo pixel shows as a 2 x 2 block: 40 x 48 pixels on the screen
   wire [9:0] m_y     = 10'd480 - {2'd0, lift};

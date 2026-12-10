@@ -15,10 +15,10 @@ on:
     inputs:
       frames:
         description: 'Number of frames to simulate'
-        default: '108'
+        default: '512'
       every:
         description: 'Keep every Nth frame in the GIF'
-        default: '2'
+        default: '3'
 
 permissions:
   contents: write
@@ -27,8 +27,8 @@ jobs:
   preview:
     runs-on: ubuntu-24.04
     env:
-      FRAMES: ${{ github.event.inputs.frames || '108' }}
-      EVERY: ${{ github.event.inputs.every || '2' }}
+      FRAMES: ${{ github.event.inputs.frames || '512' }}
+      EVERY: ${{ github.event.inputs.every || '3' }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
