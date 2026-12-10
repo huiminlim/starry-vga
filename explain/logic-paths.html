@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Logic paths in Starry VGA</title>
-<meta name="claude:search" content="An explainer about logic paths and pipeline registers in the Starry VGA Tiny Tapeout chip. It shows why the longest path between flip-flops went from 25 cells to 18 cells, with a before and after switch, a bar chart of path lengths per module, and a diagram of the reset problem that caused unknown X values in the gate-level test. It looks like a green circuit board lab handout.">
+<meta name="claude:search" content="An explainer about logic paths and pipeline registers in the Starry VGA Tiny Tapeout chip. It shows four GDS workflow runs with their log output, from 130 percent utilisation to a pass, and why the longest path between flip-flops went from 25 cells to 18 cells, with a before and after switch, a bar chart of path lengths per module, and a diagram of the reset problem that caused unknown X values in the gate-level test. It looks like a green circuit board lab handout.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -41,7 +41,7 @@ pre,.scroll{overflow-x:auto}
 </style>
 <header class="band top"><div class="wrap">
   <h1>The longest logic path is now 18 cells, not 25</h1>
-  <p>A pipeline register divides the colour logic into two short steps. The chip has more timing margin, stays in one tile, and passes the gate-level test.</p>
+  <p>The first layout run used 130.7 % of the tile. Three fixes later, the chip fits in one tile, has timing margin, and passes the gate-level test. This page explains each step with the output of the GDS workflow.</p>
   <div class="kpis">
     <div class="kpi"><b><s>25</s>18 cells</b><span>Longest path between flip-flops</span></div>
     <div class="kpi"><b><s>1–2</s>6–7 ns</b><span>Setup margin, typical corner (the CI log cuts the digits)</span></div>
@@ -69,6 +69,92 @@ svg .clk{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:5 4;fill:none}
 svg .bud{fill:none;stroke:var(--mut);stroke-width:1.5}
 svg .use{fill:var(--hi)}svg .usew{fill:var(--warn)}
 </style>
+
+<style>
+.run{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:8px 28px;padding:22px 0;border-top:1px solid var(--line)}
+@media(max-width:820px){.run{grid-template-columns:minmax(0,1fr)}}
+.run h3{font-size:20px;margin:0 0 6px}
+.tag{display:inline-block;font:600 13px "IBM Plex Mono",monospace;padding:3px 9px;border-radius:999px;margin-bottom:8px}
+.tag.bad{background:var(--warnSoft);color:var(--warn)}.tag.ok{background:var(--hiSoft);color:var(--hi)}
+.run p{margin:0 0 8px;font-size:15px}
+.run .lbl{font-weight:600}
+.log{background:light-dark(#0f1a15,#0a100d);color:#d7e6dc;border-radius:10px;padding:12px 14px;font:500 12.5px/1.5 "IBM Plex Mono",monospace;margin:0 0 10px;white-space:pre}
+.log b{color:#fbbf24;font-weight:600}.log i{color:#86efac;font-style:normal}
+.util{display:grid;grid-template-columns:minmax(0,1fr) 4.6em;gap:10px;align-items:center;margin:6px 0 10px}
+.ut{height:16px;border-radius:5px;background:var(--line);position:relative}
+.ut span{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--hi);max-width:100%}
+.ut span.w{background:var(--warn)}
+.ut::after{content:"";position:absolute;top:-4px;bottom:-4px;left:71.43%;width:2px;background:var(--ink)}
+.util b{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap}
+.cap100{font-size:12px;color:var(--mut);margin:-6px 0 8px}
+</style>
+<section class="band" style="padding-bottom:0"><div class="wrap">
+  <h2>Four GDS runs: from 130 % to a pass</h2>
+  <p>The GDS workflow makes the chip layout in steps: synthesis, placement, routing, timing checks, and then a gate-level test. Each failed run stopped at a different step. The log lines below are from the workflow logs of the repository.</p>
+
+  <div class="run">
+    <div><span class="tag bad">Run 1 · placement failed</span><h3>The cells did not fit</h3>
+      <div class="util"><div class="ut"><span class="w" style="width:93.35%"></span></div><b>130.7 %</b></div><p class="cap100">The black line is 100 % of the tile.</p>
+      <p>Commit <code>f6756e1</code>: skyline, fireworks and mascot, first version.</p></div>
+    <div><div class="scroll"><pre class="log">  Sequential cell                         150   10266.95
+  Multi-Input combinational cell         2471   45695.28
+[INFO GPL-0016] Core area:                   51966.970 um^2
+[INFO GPL-0018] Movable instances area:      65920.337 um^2
+[INFO GPL-0019] Utilization:                   <b>130.693 %</b>
+<b>ERROR [GPL-0301] Utilization 130.693 % exceeds</b></pre></div>
+      <p><span class="lbl">Meaning:</span> the placer needed about 65,900 µm² for the cells, but the core of a 1x1 tile has about 52,000 µm². The 150 flip-flops alone used 10,267 µm², which is about 68 µm² for each flip-flop.</p>
+      <p><span class="lbl">Fix:</span> remove registers and logic. The meteor, the mascot and the star pattern now take their state from the frame counter (64 flip-flops, not 150). The two firework launchers share one rocket unit and one burst unit.</p></div>
+  </div>
+
+  <div class="run">
+    <div><span class="tag bad">Run 2 · timing failed</span><h3>The cells fit, but a path was too slow</h3>
+      <div class="util"><div class="ut"><span style="width:55.57%"></span></div><b>77.8 %</b></div>
+      <p>Commit <code>c43d341</code>: the smaller design.</p></div>
+    <div><div class="scroll"><pre class="log">  Sequential cell                          64    4195.03
+  Total                                  1727   34541.47
+[INFO GPL-0019] Utilization:                    <i>77.793 %</i>
+[INFO DRT-0199]   Number of violations = 0.
+<b>ERROR Setup violations found in the following corners:
+      * max_tt_025C_3v30
+      * min_tt_025C_3v30
+      * nom_tt_025C_3v30</b></pre></div>
+      <p><span class="lbl">Meaning:</span> placement and routing were good. But at the typical corner (25 °C, 3.3 V), a signal did not get from one flip-flop to the next in one clock period of 39.7 ns. The longest path went from the pixel position through all the colour logic to the output pins.</p>
+      <p><span class="lbl">Fix:</span> put a register on the outputs. Then the path stops at the register, and the output pins add no delay to it.</p></div>
+  </div>
+
+  <div class="run">
+    <div><span class="tag bad">Run 3 · gate-level test failed</span><h3>The layout passed, but the simulation showed X</h3>
+      <div class="util"><div class="ut"><span style="width:55.31%"></span></div><b>77.4 %</b></div>
+      <p>Commit <code>f8df164</code>: with the output register. The <code>gds</code> and <code>precheck</code> jobs passed. The setup margin at the typical corner was only about 1 to 2 ns.</p></div>
+    <div><div class="scroll"><pre class="log"> 64480.00ns INFO     cocotb.tb   Frame 0, line 2 (display)
+ 64760.00ns WARNING  test_project
+<b>ValueError: Can't convert LogicArray to int: it contains non-0/1 values</b>
+** test.test_project              FAIL
+** TESTS=2 PASS=1 FAIL=1 SKIP=0</pre></div>
+      <p><span class="lbl">Meaning:</span> the test simulates the final cells of the chip. At pixel 7 of line 2, a colour output was X (unknown), so the test stopped. The cause was the reset of <code>vpos[0]</code>, which a later section explains.</p>
+      <p><span class="lbl">Fix:</span> an asynchronous reset. In the same change, a pipeline register and simpler logic give more timing margin.</p></div>
+  </div>
+
+  <div class="run">
+    <div><span class="tag ok">Run 4 · all jobs passed</span><h3>The current design</h3>
+      <div class="util"><div class="ut"><span style="width:57.57%"></span></div><b>80.6 %</b></div>
+      <p>Commit <code>63211eb</code>, merged as <code>eecd23e</code>. The jobs <code>gds</code>, <code>precheck</code>, <code>gl_test</code> and <code>viewer</code> passed.</p></div>
+    <div><div class="scroll"><pre class="log">  Sequential cell                         109    7419.78
+  Total                                  1635   35215.40
+[INFO GPL-0019] Utilization:                    <i>80.602 %</i>
+[INFO DRT-0199]   Number of violations = 0.
+[INFO ANT-0002] Found 0 net violations.
+<i>No setup violations found</i>
+<i>No hold violations found</i>
+** test.test_project              <i>PASS</i>
+** test.compare_reference         <i>PASS</i>
+** TESTS=2 PASS=2 FAIL=0 SKIP=0</pre></div>
+      <p><span class="lbl">Meaning:</span> the design has 109 flip-flops, because of the pipeline registers, but fewer cells in total (1,635, not 1,727). The utilisation is 3 points higher than in run 3, and the setup margin at the typical corner is now about 6 to 7 ns.</p>
+      <p><span class="lbl">Note:</span> the "No setup violations" line is for the typical and fast corners. The slow corner still gives a warning, which the last section explains.</p></div>
+  </div>
+</div></section>
+
+<style>#s2{}</style>
 <section class="band"><div class="wrap">
   <h2>What a logic path is</h2>
   <p>A flip-flop stores one bit at each clock edge. Between two flip-flops, the signal goes through a chain of logic cells. The signal must go through all the cells before the next clock edge. For VGA, the clock period is 39.7 ns.</p>
