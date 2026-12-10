@@ -34,7 +34,14 @@ module tt_um_vga_starry_night_lhm(
   wire [9:0] pix_y;
 
   // TinyVGA PMOD
-  assign uo_out = {hsync, B[0], G[0], R[0], vsync, B[1], G[1], R[1]};
+  // The outputs are registered. Then the colour logic has a full clock period,
+  // and the output pins add no delay to it. The sync and colour signals are
+  // all delayed by the same 1 clock, so the picture does not change.
+  reg [7:0] uo_reg;
+  always @(posedge clk) begin
+    uo_reg <= {hsync, B[0], G[0], R[0], vsync, B[1], G[1], R[1]};
+  end
+  assign uo_out = uo_reg;
 
   // Unused outputs assigned to 0.
   assign uio_out = 0;

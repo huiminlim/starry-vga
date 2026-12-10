@@ -57,7 +57,9 @@ async def test_project(dut):
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
     dut.rst_n.value = 1
-    await ClockCycles(dut.clk, 2)
+    # The design registers its outputs, so they come 1 clock later.
+    # Wait 1 clock more, so that the capture starts at the same pixel.
+    await ClockCycles(dut.clk, 3)
 
     # Define some functions for capturing lines & frames
 
