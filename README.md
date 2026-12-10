@@ -2,7 +2,7 @@
 
 # Tiny Tapeout Verilog Project Template
 
-![Starry VGA preview](docs/starry.gif)
+![Starry VGA preview](docs/starry.gif) 
 
 - [Read the documentation for project](docs/info.md)
 
