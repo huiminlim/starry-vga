@@ -2,6 +2,8 @@
 
 # Tiny Tapeout Verilog Project Template
 
+<img width="791" height="602" alt="image" src="https://github.com/user-attachments/assets/bdf4c2b1-ea14-414f-bc0c-dc8c119b1b84" />
+
 - [Read the documentation for project](docs/info.md)
 
 ## What is Tiny Tapeout?
