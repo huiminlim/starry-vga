@@ -19,20 +19,20 @@
   .splitjoinBody {
     fill:#000;
   }</style>
-  <g s:type="add" transform="translate(483.6666666666667,496)" s:width="25" s:height="25" id="cell_$add$src/hvsync_generator.v:58$383">
+  <g s:type="add" transform="translate(483.6666666666667,496)" s:width="25" s:height="25" id="cell_$add$src/hvsync_generator.v:74$383">
     <s:alias val="$add"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$add$src/hvsync_generator.v:58$383"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="12.5" class="cell_$add$src/hvsync_generator.v:58$383"/>
-    <line x1="12.5" x2="12.5" y1="7.5" y2="17.5" class="cell_$add$src/hvsync_generator.v:58$383"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$add$src/hvsync_generator.v:74$383"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="12.5" class="cell_$add$src/hvsync_generator.v:74$383"/>
+    <line x1="12.5" x2="12.5" y1="7.5" y2="17.5" class="cell_$add$src/hvsync_generator.v:74$383"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="add" transform="translate(483.6666666666667,328)" s:width="25" s:height="25" id="cell_$add$src/hvsync_generator.v:74$389">
+  <g s:type="add" transform="translate(483.6666666666667,328)" s:width="25" s:height="25" id="cell_$add$src/hvsync_generator.v:90$389">
     <s:alias val="$add"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$add$src/hvsync_generator.v:74$389"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="12.5" class="cell_$add$src/hvsync_generator.v:74$389"/>
-    <line x1="12.5" x2="12.5" y1="7.5" y2="17.5" class="cell_$add$src/hvsync_generator.v:74$389"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$add$src/hvsync_generator.v:90$389"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="12.5" class="cell_$add$src/hvsync_generator.v:90$389"/>
+    <line x1="12.5" x2="12.5" y1="7.5" y2="17.5" class="cell_$add$src/hvsync_generator.v:90$389"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
@@ -56,124 +56,124 @@
       <text x="5" y="-4" style="fill:#000; stroke:none" class="cell_$auto$ff.cc:266:slice$405">Q</text>
     </g>
   </g>
-  <g s:type="eq" transform="translate(80.33333333333333,518.5)" s:width="25" s:height="25" id="cell_$eq$src/hvsync_generator.v:40$376">
+  <g s:type="eq" transform="translate(80.33333333333333,518.5)" s:width="25" s:height="25" id="cell_$eq$src/hvsync_generator.v:56$376">
     <s:alias val="$eq"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$eq$src/hvsync_generator.v:40$376"/>
-    <line x1="7.5" x2="17.5" y1="10" y2="10" class="cell_$eq$src/hvsync_generator.v:40$376"/>
-    <line x1="7.5" x2="17.5" y1="15" y2="15" class="cell_$eq$src/hvsync_generator.v:40$376"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$eq$src/hvsync_generator.v:56$376"/>
+    <line x1="7.5" x2="17.5" y1="10" y2="10" class="cell_$eq$src/hvsync_generator.v:56$376"/>
+    <line x1="7.5" x2="17.5" y1="15" y2="15" class="cell_$eq$src/hvsync_generator.v:56$376"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="eq" transform="translate(579.3333333333334,415.5)" s:width="25" s:height="25" id="cell_$eq$src/hvsync_generator.v:41$377">
+  <g s:type="eq" transform="translate(579.3333333333334,415.5)" s:width="25" s:height="25" id="cell_$eq$src/hvsync_generator.v:57$377">
     <s:alias val="$eq"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$eq$src/hvsync_generator.v:41$377"/>
-    <line x1="7.5" x2="17.5" y1="10" y2="10" class="cell_$eq$src/hvsync_generator.v:41$377"/>
-    <line x1="7.5" x2="17.5" y1="15" y2="15" class="cell_$eq$src/hvsync_generator.v:41$377"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$eq$src/hvsync_generator.v:57$377"/>
+    <line x1="7.5" x2="17.5" y1="10" y2="10" class="cell_$eq$src/hvsync_generator.v:57$377"/>
+    <line x1="7.5" x2="17.5" y1="15" y2="15" class="cell_$eq$src/hvsync_generator.v:57$377"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="ge" transform="translate(357,34)" s:width="25" s:height="25" id="cell_$ge$src/hvsync_generator.v:54$379">
+  <g s:type="ge" transform="translate(357,34)" s:width="25" s:height="25" id="cell_$ge$src/hvsync_generator.v:70$379">
     <s:alias val="$ge"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$ge$src/hvsync_generator.v:54$379"/>
-    <line x1="7.5" x2="17.5" y1="7.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:54$379"/>
-    <line x1="7.5" x2="17.5" y1="17.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:54$379"/>
-    <line x1="7.5" x2="17.5" y1="20" y2="15" class="cell_$ge$src/hvsync_generator.v:54$379"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$ge$src/hvsync_generator.v:70$379"/>
+    <line x1="7.5" x2="17.5" y1="7.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:70$379"/>
+    <line x1="7.5" x2="17.5" y1="17.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:70$379"/>
+    <line x1="7.5" x2="17.5" y1="20" y2="15" class="cell_$ge$src/hvsync_generator.v:70$379"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="ge" transform="translate(357,161)" s:width="25" s:height="25" id="cell_$ge$src/hvsync_generator.v:69$385">
+  <g s:type="ge" transform="translate(357,161)" s:width="25" s:height="25" id="cell_$ge$src/hvsync_generator.v:85$385">
     <s:alias val="$ge"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$ge$src/hvsync_generator.v:69$385"/>
-    <line x1="7.5" x2="17.5" y1="7.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:69$385"/>
-    <line x1="7.5" x2="17.5" y1="17.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:69$385"/>
-    <line x1="7.5" x2="17.5" y1="20" y2="15" class="cell_$ge$src/hvsync_generator.v:69$385"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$ge$src/hvsync_generator.v:85$385"/>
+    <line x1="7.5" x2="17.5" y1="7.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:85$385"/>
+    <line x1="7.5" x2="17.5" y1="17.5" y2="12.5" class="cell_$ge$src/hvsync_generator.v:85$385"/>
+    <line x1="7.5" x2="17.5" y1="20" y2="15" class="cell_$ge$src/hvsync_generator.v:85$385"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="le" transform="translate(357,99)" s:width="25" s:height="25" id="cell_$le$src/hvsync_generator.v:54$380">
+  <g s:type="le" transform="translate(357,99)" s:width="25" s:height="25" id="cell_$le$src/hvsync_generator.v:70$380">
     <s:alias val="$le"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$le$src/hvsync_generator.v:54$380"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$le$src/hvsync_generator.v:54$380"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$le$src/hvsync_generator.v:54$380"/>
-    <line x1="7.5" x2="17.5" y1="15" y2="20" class="cell_$le$src/hvsync_generator.v:54$380"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$le$src/hvsync_generator.v:70$380"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$le$src/hvsync_generator.v:70$380"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$le$src/hvsync_generator.v:70$380"/>
+    <line x1="7.5" x2="17.5" y1="15" y2="20" class="cell_$le$src/hvsync_generator.v:70$380"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="le" transform="translate(357,226)" s:width="25" s:height="25" id="cell_$le$src/hvsync_generator.v:69$386">
+  <g s:type="le" transform="translate(357,226)" s:width="25" s:height="25" id="cell_$le$src/hvsync_generator.v:85$386">
     <s:alias val="$le"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$le$src/hvsync_generator.v:69$386"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$le$src/hvsync_generator.v:69$386"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$le$src/hvsync_generator.v:69$386"/>
-    <line x1="7.5" x2="17.5" y1="15" y2="20" class="cell_$le$src/hvsync_generator.v:69$386"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$le$src/hvsync_generator.v:85$386"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$le$src/hvsync_generator.v:85$386"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$le$src/hvsync_generator.v:85$386"/>
+    <line x1="7.5" x2="17.5" y1="15" y2="20" class="cell_$le$src/hvsync_generator.v:85$386"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="and" transform="translate(417,91.5)" s:width="30" s:height="25" id="cell_$logic_and$src/hvsync_generator.v:54$381">
+  <g s:type="and" transform="translate(417,91.5)" s:width="30" s:height="25" id="cell_$logic_and$src/hvsync_generator.v:70$381">
     <s:alias val="$and"/>
     <s:alias val="$logic_and"/>
     <s:alias val="$_AND_"/>
-    <path d="M0,0 L0,25 L15,25 A15 12.5 0 0 0 15,0 Z" class="cell_$logic_and$src/hvsync_generator.v:54$381"/>
+    <path d="M0,0 L0,25 L15,25 A15 12.5 0 0 0 15,0 Z" class="cell_$logic_and$src/hvsync_generator.v:70$381"/>
     <g s:x="0" s:y="5" s:pid="A"/>
     <g s:x="0" s:y="20" s:pid="B"/>
     <g s:x="30" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="and" transform="translate(417,218.5)" s:width="30" s:height="25" id="cell_$logic_and$src/hvsync_generator.v:69$387">
+  <g s:type="and" transform="translate(417,218.5)" s:width="30" s:height="25" id="cell_$logic_and$src/hvsync_generator.v:85$387">
     <s:alias val="$and"/>
     <s:alias val="$logic_and"/>
     <s:alias val="$_AND_"/>
-    <path d="M0,0 L0,25 L15,25 A15 12.5 0 0 0 15,0 Z" class="cell_$logic_and$src/hvsync_generator.v:69$387"/>
+    <path d="M0,0 L0,25 L15,25 A15 12.5 0 0 0 15,0 Z" class="cell_$logic_and$src/hvsync_generator.v:85$387"/>
     <g s:x="0" s:y="5" s:pid="A"/>
     <g s:x="0" s:y="20" s:pid="B"/>
     <g s:x="30" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="and" transform="translate(577.6666666666666,616.5)" s:width="30" s:height="25" id="cell_$logic_and$src/hvsync_generator.v:80$392">
+  <g s:type="and" transform="translate(577.6666666666666,616.5)" s:width="30" s:height="25" id="cell_$logic_and$src/hvsync_generator.v:96$392">
     <s:alias val="$and"/>
     <s:alias val="$logic_and"/>
     <s:alias val="$_AND_"/>
-    <path d="M0,0 L0,25 L15,25 A15 12.5 0 0 0 15,0 Z" class="cell_$logic_and$src/hvsync_generator.v:80$392"/>
+    <path d="M0,0 L0,25 L15,25 A15 12.5 0 0 0 15,0 Z" class="cell_$logic_and$src/hvsync_generator.v:96$392"/>
     <g s:x="0" s:y="5" s:pid="A"/>
     <g s:x="0" s:y="20" s:pid="B"/>
     <g s:x="30" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="lt" transform="translate(483.6666666666667,564)" s:width="25" s:height="25" id="cell_$lt$src/hvsync_generator.v:80$390">
+  <g s:type="lt" transform="translate(483.6666666666667,564)" s:width="25" s:height="25" id="cell_$lt$src/hvsync_generator.v:96$390">
     <s:alias val="$lt"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$lt$src/hvsync_generator.v:80$390"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$lt$src/hvsync_generator.v:80$390"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$lt$src/hvsync_generator.v:80$390"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$lt$src/hvsync_generator.v:96$390"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$lt$src/hvsync_generator.v:96$390"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$lt$src/hvsync_generator.v:96$390"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="lt" transform="translate(483.6666666666667,624)" s:width="25" s:height="25" id="cell_$lt$src/hvsync_generator.v:80$391">
+  <g s:type="lt" transform="translate(483.6666666666667,624)" s:width="25" s:height="25" id="cell_$lt$src/hvsync_generator.v:96$391">
     <s:alias val="$lt"/>
-    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$lt$src/hvsync_generator.v:80$391"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$lt$src/hvsync_generator.v:80$391"/>
-    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$lt$src/hvsync_generator.v:80$391"/>
+    <circle r="12.5" cx="12.5" cy="12.5" class="cell_$lt$src/hvsync_generator.v:96$391"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="7.5" class="cell_$lt$src/hvsync_generator.v:96$391"/>
+    <line x1="7.5" x2="17.5" y1="12.5" y2="17.5" class="cell_$lt$src/hvsync_generator.v:96$391"/>
     <g s:x="3" s:y="5" s:pid="A"/>
     <g s:x="3" s:y="20" s:pid="B"/>
     <g s:x="25" s:y="12.5" s:pid="Y"/>
   </g>
-  <g s:type="not" transform="translate(482,94)" s:width="30" s:height="20" id="cell_$not$src/hvsync_generator.v:54$382">
+  <g s:type="not" transform="translate(482,94)" s:width="30" s:height="20" id="cell_$not$src/hvsync_generator.v:70$382">
     <s:alias val="$_NOT_"/>
     <s:alias val="$not"/>
     <s:alias val="$logic_not"/>
-    <path d="M0,0 L0,20 L20,10 Z" class="cell_$not$src/hvsync_generator.v:54$382"/>
-    <circle cx="23" cy="10" r="3" class="cell_$not$src/hvsync_generator.v:54$382"/>
+    <path d="M0,0 L0,20 L20,10 Z" class="cell_$not$src/hvsync_generator.v:70$382"/>
+    <circle cx="23" cy="10" r="3" class="cell_$not$src/hvsync_generator.v:70$382"/>
     <g s:x="0" s:y="10" s:pid="A"/>
     <g s:x="25" s:y="10" s:pid="Y"/>
   </g>
-  <g s:type="not" transform="translate(482,221)" s:width="30" s:height="20" id="cell_$not$src/hvsync_generator.v:69$388">
+  <g s:type="not" transform="translate(482,221)" s:width="30" s:height="20" id="cell_$not$src/hvsync_generator.v:85$388">
     <s:alias val="$_NOT_"/>
     <s:alias val="$not"/>
     <s:alias val="$logic_not"/>
-    <path d="M0,0 L0,20 L20,10 Z" class="cell_$not$src/hvsync_generator.v:69$388"/>
-    <circle cx="23" cy="10" r="3" class="cell_$not$src/hvsync_generator.v:69$388"/>
+    <path d="M0,0 L0,20 L20,10 Z" class="cell_$not$src/hvsync_generator.v:85$388"/>
+    <circle cx="23" cy="10" r="3" class="cell_$not$src/hvsync_generator.v:85$388"/>
     <g s:x="0" s:y="10" s:pid="A"/>
     <g s:x="25" s:y="10" s:pid="Y"/>
   </g>
